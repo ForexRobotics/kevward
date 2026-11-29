@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **report (ja): the Kind cell carries its identifier (#297)** as a tooltip
+  (`title='minor_upgrade'` on マイナー更新). Displayed words are translated;
+  scripts read `data-kind` / report.json, which never are (now pinned by a test).
+- **audit: forced-command detail tells the key's command from the rules
+  (#298).** "Command on this key: '…'. … It is not covered by [audit]
+  allowed_forced_commands (1 rule loaded: '…'; none matches this key)" instead
+  of "(loaded, none matched this command: '<rule>')".
+
 ## 0.23.1
 
 Test isolation only (#294); no change in behaviour.

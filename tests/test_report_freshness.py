@@ -85,7 +85,16 @@ def test_forced_hits_and_loaded_patterns(tmp_path):
     f = audit._check_authkeys(list(hits), _keys(tmp_path, STILLE), hits=hits)
     # the pattern has no wildcard for the argument, so it does not match
     assert hits == {"/opt/stille-pro/bin/dispatch": 0}
-    assert "loaded, none matched this command: '/opt/stille-pro/bin/dispatch'" in f[0].detail
+    d = f[0].detail
+    # the key's command and the loaded rules are told apart (2026-11-29)
+    assert d.startswith("Command on this key: '")
+    assert ("(1 rule loaded: '/opt/stille-pro/bin/dispatch'; none matches this key)"
+            in d)
+
+
+def test_forced_detail_without_rules(tmp_path):
+    f = audit._check_authkeys([], _keys(tmp_path, STILLE))
+    assert "allowed_forced_commands (no rules set)" in f[0].detail
     hits = {"/opt/stille-pro/bin/dispatch *": 0}
     assert audit._check_authkeys(list(hits), _keys(tmp_path, STILLE), hits=hits) == []
     assert hits == {"/opt/stille-pro/bin/dispatch *": 1}
@@ -210,3 +219,20 @@ def test_refresh_error_prefers_E_line(monkeypatch):
     assert _apt._first_error("W: only a warning " + "x" * 400, 1).startswith("W: only")
     assert len(_apt._first_error("W: " + "x" * 400, 1)) == 300
     assert _apt._first_error("", 7) == "exit 7"
+
+
+def test_ja_kind_cell_keeps_the_identifier():
+    from kevward.engine import RunResult, ServiceReport
+    from kevward.model import Finding, FindingKind, Severity
+    from kevward.reporting.data import report_data
+    from kevward.reporting.html import render
+
+    f = Finding(service="php", kind=FindingKind.MINOR_UPGRADE, severity=Severity.LOW,
+                title="php 8.3.1 → 8.3.2")
+    r = RunResult(host="h", generated_at="2026-11-29T00:00:00+00:00", os="Linux",
+                  services=[ServiceReport(service="php", present=True, findings=[f])])
+    html = render(r, lang="ja")
+    assert "<td class='kind' title='minor_upgrade'>マイナー更新</td>" in html
+    assert "data-kind='minor_upgrade'" in html
+    d = report_data(r)
+    assert d["services"][0]["findings"][0]["kind"] == "minor_upgrade"   # never translated
