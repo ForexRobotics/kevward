@@ -126,7 +126,8 @@ step "truthgate window from inside a systemd unit (#300), stand-in truthgate"
 # A stand-in for truthgate's gate: enforce mode, an apply window that is bound
 # to the unit named in maintenance.open one status call later. It checks the
 # role kevward passes and logs every op.
-cat > /usr/local/bin/fake-truthgate <<'PY'
+install -d -m 0755 -o root -g root /opt/fake-truthgate
+cat > /opt/fake-truthgate/truthgate <<'PY'
 #!/usr/bin/python3
 import json, os, sys
 S, LOG = "/run/fake-truthgate.json", "/run/fake-truthgate.log"
@@ -157,11 +158,11 @@ if op == "truthgate.maintenance.close":
                   "selfcheck": {"ok": True, "failed": []}, "incomplete": False}})
 out({"error": "unknown op", "code": "unknown_op"}, ok=False)
 PY
-chmod 0755 /usr/local/bin/fake-truthgate; rm -f /run/fake-truthgate.json /run/fake-truthgate.log
+chown root:root /opt/fake-truthgate/truthgate; chmod 0755 /opt/fake-truthgate/truthgate; rm -f /run/fake-truthgate.json /run/fake-truthgate.log
 cat > "$TMP/tg.toml" <<'EOF2'
 [ssh_gate]
 enabled = true
-truthgate_path = "/usr/local/bin/fake-truthgate"
+truthgate_path = "/opt/fake-truthgate/truthgate"
 EOF2
 cat > "$TMP/tgwin.py" <<'EOF2'
 import json, sys
@@ -194,7 +195,7 @@ rm -f /run/fake-truthgate.json /run/fake-truthgate.log
 /opt/kevward/bin/python "$TMP/tgwin.py" "$TMP/tg.toml" | tee "$TMP/tgwin2.out"
 grep -q "not for a login session" "$TMP/tgwin2.out" || fail "opened a window outside its own unit"
 grep -q maintenance.open /run/fake-truthgate.log && fail "maintenance.open from a session"
-rm -f /usr/local/bin/fake-truthgate /run/fake-truthgate.json /run/fake-truthgate.log
+rm -rf /opt/fake-truthgate; rm -f /run/fake-truthgate.json /run/fake-truthgate.log
 
 step "report service in its real sandbox (#227 #231 #246)"
 systemctl start kevward-report.service          # oneshot: returns when done
