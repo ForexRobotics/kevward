@@ -80,7 +80,8 @@ def test_cli_apply_refused(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(up, "truthgate_status",
                         lambda cfg: {"installed": True, "readable": True, "mode": "enforce",
                                      "maintenance": None, "error": ""})
-    monkeypatch.setattr(ga, "compute_plan", lambda cfg, **k: ({"apply_timeout_s": 3900}, None))
+    monkeypatch.setattr(ga, "compute_plan", lambda cfg, **k: (
+        {"apply_timeout_s": 3900, "items": [{"package": "openssl"}]}, None))
     monkeypatch.setattr(tw, "current_unit", lambda: "session-3.scope")
     monkeypatch.setattr(tw, "_call", lambda cfg, op, args=None: {
         "ok": True, "data": {"mode": "enforce", "maintenance": None, "policy_version": 7}})
