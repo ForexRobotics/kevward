@@ -403,11 +403,15 @@ sudo systemctl enable --now kevward-apply.timer      # weekly security patching
 ```
 
 On a host where truthgate enforces its execution allow-list, packages can
-only change inside a maintenance window. `kevward apply --yes` (from a shell,
-this timer, or a console job) asks `truthgate.status` first and refuses, with
-exit code 5, when truthgate enforces and no `apply` window is open, or when
-truthgate is installed but its status cannot be read. Nothing is installed
-and no reboot is scheduled. The report then shows the refusal
+only change inside a maintenance window bound to the unit doing the work.
+When there is something to install, the console's apply job and this timer
+open an `apply` window for their own unit (`kevward-apply-<job>.service` /
+`kevward-apply.service`), wait until truthgate has bound it, apply, and close
+it again (a window the console opened is used and left to the console).
+`kevward apply --yes` from a login shell does not open one. kevward refuses,
+with exit code 5, when it cannot get a bound window, when the window belongs
+to another unit, or when truthgate is installed but its status cannot be
+read. Nothing is installed and no reboot is scheduled. The report then shows the refusal
 (`apply_refused` in report.json), warns when `kevward-apply.timer` or
 unattended-upgrades would run on an enforcing host, and lists what
 unattended-upgrades installed in the last 7 days.

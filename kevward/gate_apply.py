@@ -320,10 +320,23 @@ def _launcher_exe() -> str:
     return kevward_exe()
 
 
-def _guard(cfg: Config) -> str | None:
-    from .updaters import apply_refusal, truthgate_status
+class _NoWindow:
+    """Nothing to install: no truthgate window is needed (#300)."""
+    info = None
+    opened = False
 
-    return apply_refusal(truthgate_status(cfg))
+    def acquire(self):
+        return None
+
+    def release(self):
+        return None
+
+
+def _window(cfg: Config, plan: dict):
+    from .tgwindow import ApplyWindow, current_unit, minutes_for
+
+    return ApplyWindow(cfg, minutes=minutes_for(plan.get("apply_timeout_s")),
+                       unit=current_unit())
 
 
 def last_apply(jobs_dir: Path = JOBS_DIR) -> dict | None:
@@ -494,7 +507,7 @@ def run_job(cfg: Config, *, expect: str | None, job_id: str | None,
             reboot_at: str | None = None, jobs_dir: Path = JOBS_DIR,
             changes_file: Path = CHANGES_FILE, engine_run=None, runner=None,
             reboot_pending=None, now_fn=None, lock_path: Path = UPDATE_LOCK,
-            redirect: bool = True, report_paths=None, guard=None) -> int:
+            redirect: bool = True, report_paths=None, window=None) -> int:
     """Body of a gate apply job. Returns the exit code."""
     import fcntl
 
@@ -537,19 +550,29 @@ def run_job(cfg: Config, *, expect: str | None, job_id: str | None,
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return finish("failed", EXIT_BUSY, error="a self.update or apply is running")
-        why = (guard or _guard)(cfg)   # #247: second check, the console opened a window
-        if why:
-            from .updaters import EXIT_REFUSED, record_refusal
-
-            record_refusal(why, "job")
-            return finish("failed", EXIT_REFUSED, error=f"{why}; nothing was installed")
         plan, _ = compute_plan(cfg, engine_run=engine_run)
         print(f"plan {plan['plan_hash']}: {len(plan['items'])} package(s)", flush=True)
         if expect and plan["plan_hash"] != expect:
             return finish("failed", EXIT_PLAN_CHANGED, result={"plan_hash": plan["plan_hash"]},
                           error=f"the plan changed (expected {expect[:12]}…, "
                                 f"now {plan['plan_hash'][:12]}…); nothing was installed")
-        result = engine_run(cfg, do_apply=True, dry_run=False, fresh=False)
+        # #247 / #300: under truthgate's enforce mode, open (or use) an apply
+        # window bound to this job's unit before anything is installed.
+        win = (window or _window)(cfg, plan) if plan.get("items") else _NoWindow()
+        why = win.acquire()
+        if why:
+            from .updaters import EXIT_REFUSED, record_refusal
+
+            record_refusal(why, "job")
+            return finish("failed", EXIT_REFUSED,
+                          result={"window": win.info} if win.info else None,
+                          error=f"{why}; nothing was installed")
+        if win.info:
+            print(f"truthgate window: {json.dumps(win.info)}", flush=True)
+        try:
+            result = engine_run(cfg, do_apply=True, dry_run=False, fresh=False)
+        finally:
+            window_info = win.release()
         installed: list[str] = []
         failed: list[dict] = []
         for svc in result.services:
@@ -566,6 +589,8 @@ def run_job(cfg: Config, *, expect: str | None, job_id: str | None,
     needs = bool((reboot_pending or _rp)()) or result.reboot_required
     res: dict = {"installed": sorted(set(installed)), "failed": failed,
                  "reboot_required": needs, "reboot": None}
+    if window_info:
+        res["window"] = window_info
     if reboot_at and needs:
         if cfg.policy.allow_reboot:
             res["reboot"] = _schedule_job_reboot(reboot_at, job_id or "-", now=now_fn(),
