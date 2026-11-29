@@ -315,7 +315,8 @@ def render(result: RunResult, lang: str | None = None) -> str:
                 f"data-kind='{_esc(kind)}'>"
                 f"<td><span class='pill' style='background:{_SEV_COLOR.get(sev,'#777')}'>"
                 f"{_esc(t(sev))}</span></td><td>{_esc(f.service)}</td>"
-                f"<td class='kind'>{_esc(t(kind))}</td><td>{_esc(f.title)}{_finding_extra(f, t)}</td>"
+                f"<td class='kind' title='{_esc(kind)}'>{_esc(t(kind))}</td>"
+                f"<td>{_esc(f.title)}{_finding_extra(f, t)}</td>"
                 f"<td class='cve'>{_esc(f.cve or '')}</td></tr>"
             )
 

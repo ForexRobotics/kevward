@@ -578,12 +578,17 @@ def _is_allowed(cmd: str, allow: list[str], hits: dict[str, int] | None = None) 
     return bool(matched)
 
 
-def _loaded(allow: list[str]) -> str:
-    """Which patterns were loaded, so a non-matching one is visible (#224)."""
+def _not_allowed(allow: list[str]) -> str:
+    """The [audit] allowed_forced_commands rules, kept apart from the key's
+    command so the two are not mistaken for each other (#224)."""
     if not allow:
-        return ""
-    return (" (loaded, none matched this command: "
-            + ", ".join(repr(p) for p in allow[:5]) + ")")
+        return ("It is not covered by [audit] allowed_forced_commands (no rules set); "
+                "add a pattern that matches it if it is expected.")
+    n = len(allow)
+    rules = ", ".join(repr(p) for p in allow[:5]) + (f", +{n - 5}" if n > 5 else "")
+    return (f"It is not covered by [audit] allowed_forced_commands ({n} rule"
+            f"{'s' if n != 1 else ''} loaded: {rules}; none matches this key); add a "
+            "pattern that matches it if it is expected.")
 
 
 #: Forced-command keys kevward has already reported (#215), so a key that
@@ -688,23 +693,21 @@ def _check_authkeys(allow_forced: list[str] | None = None,
         fresh = [c for k, c in unexpected if k in new]
         known = [c for k, c in unexpected if k not in new]
         if fresh:
-            shown = "; ".join(c[:80] for c in fresh[:3])
+            shown = ", ".join(repr(c[:80]) for c in fresh[:3])
             out.append(_f(Severity.MEDIUM,
                           f"NEW: authorized_keys has {len(fresh)} forced-command "
                           f"key(s) added since the previous report: {p}",
-                          detail=f"command: {shown} — not there at the previous run. "
-                                 "If you did not add it, remove it and check how it got "
-                                 "there; if you did, list it in [audit] "
-                                 "allowed_forced_commands" + _loaded(allow)))
+                          detail=f"Command on this key: {shown}. Not there at the "
+                                 "previous run: if you did not add it, remove it and "
+                                 "check how it got there. " + _not_allowed(allow)))
         if known:
-            shown = "; ".join(c[:80] for c in known[:3])
+            shown = ", ".join(repr(c[:80]) for c in known[:3])
             out.append(_f(Severity.LOW,
                           f"authorized_keys has {len(known)} forced-command "
                           f"key(s): {p}",
-                          detail=f"command: {shown} — forced commands can be "
-                                 "legitimate (backup/rsync) but are worth "
-                                 "confirming; list expected ones in [audit] "
-                                 "allowed_forced_commands" + _loaded(allow)))
+                          detail=f"Command on this key: {shown}. Forced commands can be "
+                                 "legitimate (backup/rsync) but are worth confirming. "
+                                 + _not_allowed(allow)))
     return out
 
 
