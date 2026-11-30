@@ -245,21 +245,37 @@ def cmd_apply(args) -> int:
     dry = not args.yes
     if dry:
         print("DRY RUN (pass --yes to actually apply)")
-    else:
-        from .updaters import (
-            EXIT_REFUSED,
-            apply_refusal,
-            record_refusal,
-            refusal_source,
-            truthgate_status,
-        )
+    import json
 
-        why = apply_refusal(truthgate_status(cfg))   # #247
-        if why:
-            record_refusal(why, refusal_source())
-            print(f"kevward: {why}. Nothing was installed and no reboot was scheduled.")
-            return EXIT_REFUSED
-    result = run_engine(cfg, do_apply=True, dry_run=dry)
+    window = None
+    fresh = True
+    if not dry:
+        from .updaters import EXIT_REFUSED, record_refusal, refusal_source, truthgate_status
+
+        st = truthgate_status(cfg)
+        if st.get("installed"):           # #247 / #300: truthgate may need a window
+            from .gate_apply import compute_plan
+            from .tgwindow import ApplyWindow, current_unit, minutes_for
+
+            minutes, needed = 1, True
+            if st.get("mode") == "enforce" and not st.get("maintenance"):
+                plan, _ = compute_plan(cfg)
+                minutes = minutes_for(plan.get("apply_timeout_s"))
+                needed = bool(plan.get("items"))   # nothing to install: no window
+                fresh = False
+            window = ApplyWindow(cfg, minutes=minutes, unit=current_unit()) if needed else None
+            why = window.acquire() if window is not None else None
+            if why:
+                record_refusal(why, refusal_source())
+                print(f"kevward: {why}. Nothing was installed and no reboot was scheduled.")
+                return EXIT_REFUSED
+            if window is not None and window.info:
+                print(f"truthgate window: {json.dumps(window.info)}")
+    try:
+        result = run_engine(cfg, do_apply=True, dry_run=dry, fresh=fresh)
+    finally:
+        if window is not None and window.opened:
+            print(f"truthgate window: {json.dumps(window.release())}")
     failed = False
     line, warn = refresh_line(result.apt_refresh)
     if line:

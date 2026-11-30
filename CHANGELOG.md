@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **apply opens truthgate's maintenance window itself (#300).** Under
+  truthgate's enforce mode, an apply that would install something (console
+  job, `kevward-apply.timer`) opens an `apply` window for its own unit
+  (`kevward-apply-<job>.service` / `kevward-apply.service`; minutes from
+  `plan.apply_timeout_s`, ≤ 240), waits until truthgate has bound it (0.5 s
+  polls, ≤ 10 s), applies, and closes it, also on failure. A window the
+  console opened is used and left open; a window for another unit or kind,
+  or one never bound, refuses (exit 5, nothing installed). Not from a login
+  shell. The window (opened, bound, closed, `incomplete`, `selfcheck`) is in
+  the job result. Authorisation for the open is not decided yet (truthgate).
+
+## Unreleased
+
 - **report (ja): the Kind cell carries its identifier (#297)** as a tooltip
   (`title='minor_upgrade'` on マイナー更新). Displayed words are translated;
   scripts read `data-kind` / report.json, which never are (now pinned by a test).

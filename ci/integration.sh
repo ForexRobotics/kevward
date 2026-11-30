@@ -122,6 +122,82 @@ else
     echo "SKIP: fail2ban's sshd jail does not run on this runner"
 fi
 
+step "truthgate window from inside a systemd unit (#300), stand-in truthgate"
+# A stand-in for truthgate's gate: enforce mode, an apply window that is bound
+# to the unit named in maintenance.open one status call later. It checks the
+# role kevward passes and logs every op.
+install -d -m 0755 -o root -g root /usr/lib/fake-truthgate
+stat -c "%a %U %n" / /usr /usr/lib /usr/lib/fake-truthgate
+cat > /usr/lib/fake-truthgate/truthgate <<'PY'
+#!/usr/bin/python3
+import json, os, sys
+S, LOG = "/run/fake-truthgate.json", "/run/fake-truthgate.log"
+req = json.loads(sys.stdin.read())
+op, args = req.get("op"), req.get("args") or {}
+role = os.environ.get("TRUTHGATE_GATE_ROLE")
+st = json.load(open(S)) if os.path.exists(S) else {"pv": 42, "m": None, "seen": 0}
+with open(LOG, "a") as fh:
+    fh.write(json.dumps({"op": op, "args": args, "role": role}) + "\n")
+def out(d, ok=True):
+    json.dump(st, open(S, "w")); print(json.dumps({"ok": ok, **d})); sys.exit(0 if ok else 2)
+if op == "truthgate.status":
+    if st["m"] and not st["m"]["bound"]:
+        st["seen"] += 1
+        if st["seen"] >= 2: st["m"]["bound"] = True
+    out({"data": {"mode": "enforce", "maintenance": st["m"], "policy_version": st["pv"]}})
+if role != "operate":
+    out({"error": "operate only", "code": "forbidden"}, ok=False)
+if op == "truthgate.maintenance.open":
+    if args.get("expected_policy_version") != st["pv"]:
+        out({"error": "stale", "code": "conflict"}, ok=False)
+    st["m"] = {"kind": args["kind"], "unit": args.get("unit"), "bound": False,
+               "closes_at": "2099-01-01T00:00:00Z"}; st["seen"] = 0
+    out({"data": {"maintenance": st["m"], "policy_version": st["pv"]}})
+if op == "truthgate.maintenance.close":
+    st["m"] = None; st["pv"] += 1
+    out({"data": {"maintenance": None, "policy_version": st["pv"], "files_written": 0,
+                  "selfcheck": {"ok": True, "failed": []}, "incomplete": False}})
+out({"error": "unknown op", "code": "unknown_op"}, ok=False)
+PY
+chown root:root /usr/lib/fake-truthgate/truthgate; chmod 0755 /usr/lib/fake-truthgate/truthgate; rm -f /run/fake-truthgate.json /run/fake-truthgate.log
+cat > "$TMP/tg.toml" <<'EOF2'
+[ssh_gate]
+enabled = true
+truthgate_path = "/usr/lib/fake-truthgate/truthgate"
+EOF2
+cat > "$TMP/tgwin.py" <<'EOF2'
+import json, sys
+from kevward.config import Config
+from kevward.tgwindow import ApplyWindow, current_unit
+w = ApplyWindow(Config.load(sys.argv[1]), minutes=5, unit=current_unit())
+print(json.dumps({"unit": w.unit, "refused": w.acquire(), "info": w.info}))
+print(json.dumps({"released": w.release()}))
+EOF2
+systemd-run --wait --pipe --quiet --unit kevward-apply-ci300.service \
+    /opt/kevward/bin/python "$TMP/tgwin.py" "$TMP/tg.toml" | tee "$TMP/tgwin.out"
+grep -q '"unit": "kevward-apply-ci300.service"' "$TMP/tgwin.out" || fail "unit not detected"
+grep -q '"refused": null' "$TMP/tgwin.out" || fail "window refused"
+grep -q '"opened_by": "kevward"' "$TMP/tgwin.out" || fail "window not opened by kevward"
+grep -q '"selfcheck_ok": true' "$TMP/tgwin.out" || fail "window not closed"
+cat /run/fake-truthgate.log
+python3 - <<'EOF2' || fail "wrong call order"
+import json
+ops = [json.loads(l) for l in open("/run/fake-truthgate.log")]
+names = [o["op"].removeprefix("truthgate.") for o in ops]
+assert names[:2] == ["status", "maintenance.open"], names
+assert names[-1] == "maintenance.close" and names.count("maintenance.close") == 1, names
+o = ops[1]["args"]
+assert o == {"kind": "apply", "minutes": 5, "unit": "kevward-apply-ci300.service",
+             "expected_policy_version": 42}, o
+assert all(x["role"] == "operate" for x in ops), ops
+EOF2
+# from a login session (not a service) kevward must not open a window
+rm -f /run/fake-truthgate.json /run/fake-truthgate.log
+/opt/kevward/bin/python "$TMP/tgwin.py" "$TMP/tg.toml" | tee "$TMP/tgwin2.out"
+grep -q "not for a login session" "$TMP/tgwin2.out" || fail "opened a window outside its own unit"
+grep -q maintenance.open /run/fake-truthgate.log && fail "maintenance.open from a session"
+rm -rf /usr/lib/fake-truthgate; rm -f /run/fake-truthgate.json /run/fake-truthgate.log
+
 step "report service in its real sandbox (#227 #231 #246)"
 systemctl start kevward-report.service          # oneshot: returns when done
 journalctl -u kevward-report.service --no-pager -n 20 || true

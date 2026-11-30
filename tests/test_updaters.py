@@ -72,11 +72,19 @@ def test_record_and_report_refusal(tmp_path):
 
 
 def test_cli_apply_refused(monkeypatch, tmp_path, capsys):
+    """From a login shell (a session scope) kevward does not open a window (#300)."""
     from kevward import cli
+    from kevward import gate_apply as ga
+    from kevward import tgwindow as tw
 
     monkeypatch.setattr(up, "truthgate_status",
                         lambda cfg: {"installed": True, "readable": True, "mode": "enforce",
                                      "maintenance": None, "error": ""})
+    monkeypatch.setattr(ga, "compute_plan", lambda cfg, **k: (
+        {"apply_timeout_s": 3900, "items": [{"package": "openssl"}]}, None))
+    monkeypatch.setattr(tw, "current_unit", lambda: "session-3.scope")
+    monkeypatch.setattr(tw, "_call", lambda cfg, op, args=None: {
+        "ok": True, "data": {"mode": "enforce", "maintenance": None, "policy_version": 7}})
     monkeypatch.delenv("INVOCATION_ID", raising=False)   # CI runners run under systemd
     rec = []
     monkeypatch.setattr(up, "record_refusal", lambda why, src: rec.append((why, src)))
@@ -86,7 +94,19 @@ def test_cli_apply_refused(monkeypatch, tmp_path, capsys):
     cfg.write_text("")
     rc = cli.main(["apply", "-c", str(cfg), "--yes", "--reboot"])
     assert rc == up.EXIT_REFUSED and not ran and rec[0][1] == "cli"
-    assert "no maintenance window" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "no maintenance window" in out and "not for a login session" in out
+
+
+class _Refusing:
+    info = None
+    opened = False
+
+    def acquire(self):
+        return "truthgate is enforcing and no maintenance window is open"
+
+    def release(self):
+        return None
 
 
 def test_job_refused(tmp_path, monkeypatch):
@@ -94,15 +114,19 @@ def test_job_refused(tmp_path, monkeypatch):
 
     rec = []
     monkeypatch.setattr(up, "record_refusal", lambda why, src: rec.append(src))
-
+    monkeypatch.setattr(ga, "compute_plan",
+                        lambda cfg, **k: ({"plan_hash": "a" * 64,
+                                           "items": [{"package": "openssl"}]}, None))
     jobs = tmp_path / "jobs"
     jobs.mkdir()
     called = []
     rc = ga.run_job(Config(), expect="a" * 64, job_id=None, jobs_dir=jobs,
-                    changes_file=tmp_path / "c.jsonl", engine_run=lambda *a, **k: called.append(1),
+                    changes_file=tmp_path / "c.jsonl",
+                    engine_run=lambda *a, **k: called.append(k),
                     lock_path=tmp_path / "lock", redirect=False,
-                    guard=lambda cfg: "truthgate is enforcing and no maintenance window is open")
-    assert rc == up.EXIT_REFUSED and not called and rec == ["job"]
+                    window=lambda cfg, plan: _Refusing())
+    assert rc == up.EXIT_REFUSED and rec == ["job"]
+    assert not [k for k in called if k.get("dry_run") is False]   # nothing installed
 
 
 # --- unattended-upgrades --------------------------------------------------------------
