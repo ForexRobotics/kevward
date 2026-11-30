@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.24.0
+
+Under truthgate's enforce mode, apply now opens its own maintenance window,
+waits until truthgate binds it, applies and closes it (#300). Report: the
+kind identifier on the Japanese Kind cell (#297) and a clearer forced-command
+detail (#298).
 
 - **apply opens truthgate's maintenance window itself (#300).** Under
   truthgate's enforce mode, an apply that would install something (console
@@ -12,8 +17,6 @@
   or one never bound, refuses (exit 5, nothing installed). Not from a login
   shell. The window (opened, bound, closed, `incomplete`, `selfcheck`) is in
   the job result. Authorisation for the open is not decided yet (truthgate).
-
-## Unreleased
 
 - **report (ja): the Kind cell carries its identifier (#297)** as a tooltip
   (`title='minor_upgrade'` on マイナー更新). Displayed words are translated;
