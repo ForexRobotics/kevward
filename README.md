@@ -102,6 +102,7 @@ detected at runtime: `apt`, `composer`, `npm`, `wp` (wp-cli), `fail2ban`,
 | Runtimes    | PHP, Node.js |
 | Apps        | Composer/Laravel, WordPress, Node-RED, phpMyAdmin *(report-only)* |
 | Access      | OpenSSH (sshd), ufw, Webmin |
+| Alpine (apk) | `apk` (every pending upgrade, secdb security), OpenSSH (`openssh-apk`) *(experimental)* |
 
 Any service not installed is silently skipped. Adding another is one file —
 see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -258,6 +259,11 @@ It flags, for a human to confirm:
 - **Reverse shells & bind backdoors** — an established *outbound* connection to
   an external host owned by a shell/interpreter, or a shell listening on a
   non-loopback address. (Inbound connections to your own services are ignored.)
+  Compiled implants and tunnels are caught too: an outbound connection, on any
+  port, from a process running from a temp/hidden or deleted executable, named
+  like a tunnel/relay tool (GSocket `gs-netcat`/`gs-dbus`, `revsocks`,
+  `pysoxy`), wearing a kernel-thread name, or with `HISTFILE=/dev/null` in its
+  environment. `[audit] allowed_outbound` never hides these.
 - **Persistence** — `/etc/ld.so.preload`, cron, admin-added systemd units, shell
   rc / `profile.d`, `authorized_keys` carrying reverse-shell or downloader
   patterns, forced commands or world-writable permissions, and a PHP
@@ -266,6 +272,17 @@ It flags, for a human to confirm:
 - **Rogue process origin** — a process backed by a deleted, temp-resident or
   hidden executable (an in-memory implant), or wearing a kernel-thread name
   (`[kcached]`-style) while backed by a real binary.
+- **Dangerous file capabilities** — a binary carrying `cap_setuid`,
+  `cap_dac_override`, `cap_sys_admin` and similar (`getcap -r`): privilege
+  without the setuid bit. HIGH on a shell/interpreter, in a temp or hidden path,
+  or with every capability; MEDIUM when no package owns the file; LOW on a
+  packaged file, to confirm it is intended.
+- **Rootkit indicators** — discrepancies between two views of the same kernel
+  state (root only): a live process missing from the `/proc` listing (hidden
+  PID), a listener `ss` sees but `/proc/net/tcp*` does not (hidden port), a
+  userspace listener no visible process owns, a module in `/sys/module` missing
+  from `/proc/modules` (hidden module), and out-of-tree / unsigned /
+  force-loaded modules other than well-known vendor drivers (LOW, to confirm).
 - **Package integrity** — installed files whose checksum no longer matches the
   package (`dpkg --verify`), i.e. a modified / backdoored system binary — with no
   stored baseline for an attacker to tamper with. (Non-Debian hosts are skipped.)

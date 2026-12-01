@@ -11,6 +11,10 @@ host kevward runs on for the tell-tale signs of a post-intrusion foothold:
 - **Suspicious outbound / listeners** — an established *outbound* connection to
   an external host owned by a shell/interpreter (a reverse shell), or a shell
   listening on a non-loopback address (a bind backdoor).
+  Beyond shells, an outbound connection from a process with implant traits
+  (a temp/hidden or deleted executable, a known tunnel/relay tool name, a
+  kernel-thread disguise, or ``HISTFILE=/dev/null`` in its environment) is
+  flagged too, on any port (#31).
 - **Persistence** — ``/etc/ld.so.preload``, cron, admin-added systemd units,
   shell rc / ``profile.d``, ``authorized_keys`` carrying reverse-shell or
   downloader patterns, forced commands or world-writable permissions, a PHP
@@ -23,12 +27,23 @@ host kevward runs on for the tell-tale signs of a post-intrusion foothold:
 - **SUID/SGID anomalies** — a setuid/setgid shell or interpreter, or a
   setuid/setgid file in a temp or hidden path (a classic root backdoor the
   patch/port view misses).
+- **Dangerous file capabilities** — a binary granted ``cap_setuid``,
+  ``cap_dac_override``, ``cap_sys_admin`` and the like (``getcap``): privilege
+  without the setuid bit, so the SUID scan misses it. HIGH on a shell or
+  interpreter, in a temp or hidden path, or with every capability; MEDIUM on a
+  file no package owns; LOW on a packaged system file (confirm it is intended).
 - **Shell-rc hijacks** — a function or redirecting alias wrapping
   ``sudo``/``ssh``/``su``/``passwd`` (a credential logger), or
   ``PROMPT_COMMAND``/``BASH_ENV`` wired to run a command.
 - **Rogue process origin** — a process backed by a deleted, temp-resident or
   hidden executable (an in-memory implant), or one wearing a kernel-thread name
   while backed by a real binary (a ``[kcached]``-style disguise).
+- **Rootkit indicators** — in-guest discrepancies only, never touching the
+  kernel (#40): a live process absent from the ``/proc`` listing (hidden PID),
+  a TCP listener netlink (``ss``) sees but ``/proc/net/tcp*`` does not (hidden
+  port), a userspace listener no visible process owns, a loaded module in
+  ``/sys/module`` missing from ``/proc/modules`` (hidden module), and
+  out-of-tree / unsigned / force-loaded modules (LOW, to confirm).
 - **Package integrity** — installed files whose checksum no longer matches the
   package (``dpkg --verify``), i.e. a modified/backdoored system binary — with
   no stored baseline for an attacker to tamper with.
@@ -47,6 +62,7 @@ import glob
 import ipaddress
 import os
 import re
+import time
 from dataclasses import dataclass
 
 from .model import Finding, FindingKind, Severity
@@ -201,6 +217,52 @@ def is_masqueraded(exe: str, comm: str) -> bool:
     return len(comm) > 2 and comm.startswith("[") and comm.endswith("]")
 
 
+
+#: Tunnel / relay tools seen beaconing in real campaigns (Unit 42 CL-UNK-1211):
+#: GSocket (gs-netcat, gs-dbus ...), revsocks, pysoxy. Kept deliberately small;
+#: socat/nc are already covered as shells. Compared against the process name
+#: and the executable's basename.
+_TUNNEL_NAMES = {
+    "gs-netcat", "gs-dbus", "gs-sftp", "gs-mount", "gsocket",
+    "revsocks", "pysoxy",
+}
+
+
+_DELETED_WHY = "runs from a deleted executable"
+
+
+def classify_outbound_proc(exe: str, comm: str = "",
+                           histfile_null: bool = False) -> str | None:
+    """Why the owner of an external outbound connection looks like an implant
+    or tunnel, or None (#31). ``exe`` is the ``/proc/<pid>/exe`` target (may
+    end in ``' (deleted)'``), ``comm`` the process name. Pure.
+
+    Ordinary clients (``/usr/bin/curl`` to a mirror, a browser, apt) have none
+    of these traits and are not flagged."""
+    where = classify_proc_exe(exe, comm)
+    if where:
+        return where
+    if "/." in exe:
+        return "runs from a hidden directory"
+    if exe.endswith(" (deleted)"):
+        return _DELETED_WHY + " (or a daemon not restarted after an upgrade)"
+    path = exe[: -len(" (deleted)")] if exe.endswith(" (deleted)") else exe
+    names = {comm.strip().lower(), os.path.basename(path).lower()} - {""}
+    hit = names & _TUNNEL_NAMES
+    if hit:
+        return f"tunnel/relay tool ({sorted(hit)[0]})"
+    if is_masqueraded(exe, comm):
+        return f"wears a kernel-thread name ({comm})"
+    if histfile_null:
+        return "HISTFILE=/dev/null in its environment"
+    return None
+
+
+def histfile_disabled(environ: bytes) -> bool:
+    """``HISTFILE=/dev/null`` in a NUL-separated ``/proc/<pid>/environ``. Pure."""
+    return any(v.strip() == b"HISTFILE=/dev/null" for v in environ.split(b"\x00"))
+
+
 def classify_dpkg_verify(line: str) -> tuple[str, str] | None:
     """Parse one ``dpkg --verify`` line; return ``(path, reason)`` for a
     security-relevant change (a non-conffile whose checksum no longer matches
@@ -318,6 +380,29 @@ def _exe_of(pid: int | None) -> str:
         return ""
 
 
+
+def _proc_info(pid: int | None) -> tuple[str, str, bool, str]:
+    """(exe, comm, HISTFILE=/dev/null, owner uid) for a pid; blanks when
+    unreadable (needs root for other users' processes)."""
+    if pid is None:
+        return "", "", False, ""
+    exe = _exe_of(pid)
+    comm = uid = ""
+    env = b""
+    try:
+        with open(f"/proc/{pid}/comm") as fh:
+            comm = fh.read().strip()
+        with open(f"/proc/{pid}/status") as fh:
+            for ln in fh:
+                if ln.startswith("Uid:"):
+                    uid = ln.split()[1]
+                    break
+        with open(f"/proc/{pid}/environ", "rb") as fh:
+            env = fh.read(65536)
+    except OSError:
+        pass
+    return exe, comm, histfile_disabled(env), uid
+
 # multipass's own plumbing on a Linux host (#252): only when the executable
 # really is multipass's / LXD's (from the snap) and the address is private.
 _VM_PLUMBING = {
@@ -394,13 +479,14 @@ def check_connections(max_info: int = 15,
                       allow: list[OutboundRule] | None = None,
                       hits: dict[str, int] | None = None,
                       recognised: dict[str, int] | None = None,
-                      exe_of=None) -> list[Finding]:
+                      exe_of=None, proc_info=None) -> list[Finding]:
     """Established outbound + listeners via ``ss``. Inbound to our own listening
     ports is skipped (it is not a foothold signal).
 
     ``allow`` (``[audit] allowed_outbound``, #155) silences the INFO
     "unexpected outbound" rows it matches and counts them in ``hits`` (rule
-    text -> connections). It never silences a shell-owned socket."""
+    text -> connections). It never silences a shell-owned socket, nor one whose
+    process has implant traits (``classify_outbound_proc``, #31)."""
     out: list[Finding] = []
     allow = allow or []
     r = run(["ss", "-tnap"], timeout=20)
@@ -420,6 +506,7 @@ def check_connections(max_info: int = 15,
                 listen_ports.add(lport)
     info_count = 0
     exe_of = exe_of or _exe_of
+    proc_info = proc_info or _proc_info
     for state, local, peer, line in rows:
         proc = _proc_of(line)
         if recognised is not None and proc in _VM_PLUMBING:
@@ -446,6 +533,19 @@ def check_connections(max_info: int = 15,
             out.append(_f(Severity.HIGH,
                           f"possible reverse shell: {proc or '?'} -> {phost}:{pport}",
                           detail=line.strip()[:200]))
+            continue
+        pid = _pid_of(line)
+        exe, comm, histnull, uid = proc_info(pid)
+        why = classify_outbound_proc(exe, comm or proc, histnull)
+        if why:
+            # A plain deleted executable is usually a daemon not restarted after
+            # an upgrade (needrestart's case): worth a look, not an alarm (#280).
+            # A deleted file in a temp/hidden path stays HIGH (classified above).
+            sev = Severity.MEDIUM if why.startswith(_DELETED_WHY) else Severity.HIGH
+            out.append(_f(sev,
+                          f"possible implant/tunnel: {proc or '?'} (pid {pid}, uid "
+                          f"{uid or '?'}) -> {phost}:{pport}: {why}",
+                          detail=f"{exe} | {line.strip()}"[:200]))
         elif pport not in _WELL_KNOWN_OUT:
             rule = next((a for a in allow if a.matches(proc, phost, pport)), None)
             if rule is not None:
@@ -1162,6 +1262,311 @@ def _check_suid(max_report: int = 40, max_files: int = 60000) -> list[Finding]:
     return out
 
 
+# --------------------------------------------------------------------------- #
+# Dangerous file capabilities (#38): privilege without the setuid bit.
+# --------------------------------------------------------------------------- #
+
+#: Capabilities that amount to root (or to reading/writing any file) when an
+#: attacker can run the binary. Network ones like cap_net_raw (ping) or
+#: cap_net_bind_service are deliberately not here.
+DANGEROUS_CAPS = frozenset({
+    "cap_setuid", "cap_setgid", "cap_setfcap", "cap_setpcap",
+    "cap_dac_override", "cap_dac_read_search", "cap_chown", "cap_fowner",
+    "cap_sys_admin", "cap_sys_ptrace", "cap_sys_module", "cap_sys_rawio",
+    "cap_bpf", "cap_mknod",
+})
+
+# libcap >= 2.4x: "/usr/bin/ping cap_net_raw=ep"; older: "/usr/bin/ping = cap_net_raw+ep".
+_GETCAP_OLD = re.compile(r"^(?P<path>/.+?)\s+=\s+(?P<caps>\S.*)$")
+_GETCAP_NEW = re.compile(r"^(?P<path>/.+?)\s+(?P<caps>(?:[a-z_,]*[=+-][eip]*\s*)+)$", re.I)
+
+
+def parse_getcap_line(line: str) -> tuple[str, set[str], bool] | None:
+    """One ``getcap -r`` line -> (path, effective/permitted caps, all caps).
+
+    Handles ``/usr/bin/ping cap_net_raw=ep`` (current libcap),
+    ``/usr/bin/ping = cap_net_raw+ep`` (older) and multi-clause sets like
+    ``cap_setuid,cap_net_raw=ep cap_chown=i``. Inheritable-only (``i``) caps
+    grant nothing by themselves and are left out. ``=ep`` (every capability)
+    sets the flag. Pure."""
+    line = line.strip()
+    m = _GETCAP_OLD.match(line) or _GETCAP_NEW.match(line)
+    if not m:
+        return None
+    caps: set[str] = set()
+    every = False
+    for clause in m.group("caps").replace("+", "=").split():
+        names, _, flags = clause.rpartition("=")
+        if not ({"e", "p"} & set(flags.lower())):
+            continue
+        if not names or names.lower() == "all":
+            every = True
+            continue
+        caps.update(n.strip().lower() for n in names.split(",") if n.strip())
+    return m.group("path"), caps, every
+
+
+def classify_caps(path: str, caps: set[str], every: bool = False,
+                  packaged: bool | None = None) -> tuple[Severity, str] | None:
+    """Is this capability set dangerous *here*? ``(severity, reason)`` or None.
+
+    ``packaged`` says whether a package owns the file (None = unknown). Pure."""
+    bad = sorted(caps & DANGEROUS_CAPS)
+    if not bad and not every:
+        return None
+    what = "every capability" if every else ", ".join(bad)
+    base = os.path.basename(path)
+    stem = re.sub(r"[0-9.]+$", "", base)
+    if _SUSPECT_EXE_DIR.match(path) or "/." in path:
+        return Severity.HIGH, f"{what} on a file in a temp or hidden path"
+    if base in _SUID_INTERP or stem in _SUID_INTERP:
+        return Severity.HIGH, f"{what} on a shell or interpreter"
+    if every:
+        return Severity.HIGH, "every capability granted"
+    if packaged is False:
+        return Severity.MEDIUM, f"{what} on a file no package owns"
+    return Severity.LOW, f"{what} on a packaged file (confirm it is intended)"
+
+
+def _packaged(path: str) -> bool | None:
+    if not have("dpkg-query"):
+        return None
+    return run(["dpkg-query", "-S", path], timeout=15).ok
+
+
+def _check_caps(max_report: int = 40) -> list[Finding]:
+    """File capabilities under the SUID scan dirs and homes (``getcap -r``)."""
+    if not have("getcap"):
+        return []
+    dirs = [d for d in _SUID_SCAN_DIRS + _home_dirs() if os.path.isdir(d)]
+    if not dirs:
+        return []
+    # getcap exits non-zero when some path is unreadable; read the output anyway.
+    r = run(["getcap", "-r", *dirs], timeout=180)
+    out: list[Finding] = []
+    for line in (r.out or "").splitlines():
+        parsed = parse_getcap_line(line)
+        if not parsed:
+            continue
+        path, caps, every = parsed
+        if not (caps & DANGEROUS_CAPS or every):
+            continue
+        res = classify_caps(path, caps, every, _packaged(path))
+        if res:
+            sev, reason = res
+            out.append(_f(sev, f"file capability: {reason}: {path}",
+                          detail=line.strip()[:200]))
+            if len(out) >= max_report:
+                break
+    return out
+
+
+# Rootkit indicators (#40): in-guest discrepancies, read-only, needs root.
+# Each signal is conservative: a discrepancy between two views of the same
+# kernel state, not a heuristic about names.
+# --------------------------------------------------------------------------- #
+
+#: Well-known out-of-tree drivers (DKMS / vendor) that carry O/E taint flags on
+#: ordinary hosts. Prefix match on the module name.
+_KNOWN_OOT_MODULES = (
+    "nvidia", "vboxdrv", "vboxnet", "vboxguest", "vboxsf", "vboxvideo", "vmmon",
+    "vmnet", "zfs", "spl", "v4l2loopback", "evdi", "wl", "kvdo",
+)
+
+
+def hidden_pids(listed_before: set[int], alive_tgids: set[int],
+                listed_after: set[int]) -> list[int]:
+    """Process ids that exist (``/proc/<pid>`` stat-able, thread-group leader)
+    but were in neither ``/proc`` listing: hidden from readdir, the classic
+    userland/LKM process-hiding trick. Checking two listings around the probe
+    removes processes that simply started in between. Pure."""
+    return sorted(alive_tgids - listed_before - listed_after)
+
+
+def parse_proc_net_listen_ports(text: str) -> set[int]:
+    """Listening ports (state ``0A``) from ``/proc/net/tcp`` or ``tcp6``. Pure."""
+    ports: set[int] = set()
+    for line in (text or "").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) > 3 and parts[3] == "0A" and ":" in parts[1]:
+            try:
+                ports.add(int(parts[1].rsplit(":", 1)[1], 16))
+            except ValueError:
+                continue
+    return ports
+
+
+def parse_ss_listeners(text: str) -> list[tuple[int, bool, int | None, str]]:
+    """``ss -tlnpeH`` -> [(port, has an owning process, inode, line)]. Pure."""
+    out = []
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if len(parts) < 4 or parts[0] != "LISTEN":
+            continue
+        _, port = _split_hostport(parts[3])
+        if port is None:
+            continue
+        m = re.search(r"\bino:(\d+)", line)
+        out.append((port, "users:((" in line, int(m.group(1)) if m else None, line.strip()))
+    return out
+
+
+def classify_listeners(ss_rows: list[tuple[int, bool, int | None, str]],
+                       proc_ports: set[int]) -> list[tuple[Severity, str, str]]:
+    """Hidden ports from the two views. Pure.
+
+    * HIGH: a listener netlink reports but ``/proc/net/tcp*`` does not (the
+      proc seq file is what socket-hiding rootkits hook).
+    * MEDIUM: a *userspace* listener (inode != 0) with no owning process while
+      running as root. Kernel listeners (nfsd, lockd) have inode 0 and are
+      skipped."""
+    out: list[tuple[Severity, str, str]] = []
+    for port, owned, ino, line in ss_rows:
+        if proc_ports and port not in proc_ports:
+            out.append((Severity.HIGH,
+                        f"possible hidden port: listener on {port} missing from "
+                        "/proc/net/tcp", line[:200]))
+        elif not owned and ino:
+            out.append((Severity.MEDIUM,
+                        f"listener on {port} has no visible owning process", line[:200]))
+    return out
+
+
+def parse_proc_modules(text: str) -> dict[str, str]:
+    """``/proc/modules`` -> {name: taint flags} (e.g. ``"OE"``, ``""``). Pure."""
+    out: dict[str, str] = {}
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if not parts:
+            continue
+        m = re.search(r"\(([A-Z]+)\)\s*$", line)
+        out[parts[0]] = m.group(1) if m else ""
+    return out
+
+
+def classify_modules(proc_modules: dict[str, str],
+                     sys_loadable: set[str]) -> list[tuple[Severity, str, str]]:
+    """Hidden and suspect kernel modules. Pure.
+
+    ``sys_loadable`` holds the ``/sys/module/<name>`` entries that have an
+    ``initstate`` file (loadable modules; built-ins have none).
+
+    * HIGH: loaded per ``/sys/module`` but missing from ``/proc/modules`` (a
+      module unlinked from the module list to hide itself).
+    * LOW: out-of-tree (``O``), unsigned (``E``) or force-loaded (``F``), unless
+      it is a well-known vendor/DKMS driver; the operator confirms it."""
+    out: list[tuple[Severity, str, str]] = []
+    if proc_modules:
+        for name in sorted(sys_loadable - set(proc_modules)):
+            out.append((Severity.HIGH, f"possible hidden kernel module: {name}",
+                        "present in /sys/module but missing from /proc/modules"))
+    for name, flags in sorted(proc_modules.items()):
+        odd = "".join(f for f in flags if f in "OEF")
+        if not odd or name.startswith(_KNOWN_OOT_MODULES):
+            continue
+        what = {"O": "out-of-tree", "E": "unsigned", "F": "force-loaded"}
+        out.append((Severity.LOW,
+                    f"kernel module {name} is " + ", ".join(what[f] for f in odd),
+                    "confirm you installed it (DKMS/vendor driver); an unexpected "
+                    "one can be a rootkit"))
+    return out
+
+
+def _listed_pids() -> set[int]:
+    try:
+        return {int(p) for p in os.listdir("/proc") if p.isdigit()}
+    except OSError:
+        return set()
+
+
+def _tgid(pid: int) -> int | None:
+    try:
+        with open(f"/proc/{pid}/status") as fh:
+            for ln in fh:
+                if ln.startswith("Tgid:"):
+                    return int(ln.split()[1])
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _probe_limit(listed: set[int]) -> int:
+    top = max(listed, default=0)
+    try:
+        with open("/proc/loadavg") as fh:
+            top = max(top, int(fh.read().split()[4]))
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        with open("/proc/sys/kernel/pid_max") as fh:
+            top = min(top + 1024, int(fh.read()))
+    except (OSError, ValueError):
+        top += 1024
+    return top
+
+
+def _check_hidden_pids(budget_s: float = 20.0) -> list[Finding]:
+    before = _listed_pids()
+    if not before:
+        return []
+    alive: set[int] = set()
+    deadline = time.monotonic() + budget_s
+    for pid in range(1, _probe_limit(before) + 1):
+        if pid in before:
+            continue
+        if not pid % 4096 and time.monotonic() > deadline:
+            return [_f(Severity.INFO, "hidden-PID probe stopped early (time budget)",
+                       detail=f"probed up to pid {pid}")]
+        if os.path.exists(f"/proc/{pid}") and _tgid(pid) == pid:
+            alive.add(pid)
+    if not alive:
+        return []
+    after = _listed_pids()
+    out = []
+    for pid in hidden_pids(before, {p for p in alive if os.path.exists(f"/proc/{p}")}, after):
+        out.append(_f(Severity.HIGH, f"possible hidden process: pid {pid}",
+                      detail=f"/proc/{pid} exists but is not in the /proc listing; "
+                             f"exe {_exe_of(pid) or '?'}"))
+    return out
+
+
+def _check_hidden_ports() -> list[Finding]:
+    r = run(["ss", "-tlnpeH"], timeout=20)
+    if not r.ok:
+        return []
+    proc_ports: set[int] = set()
+    for f in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(f) as fh:
+                proc_ports |= parse_proc_net_listen_ports(fh.read())
+        except OSError:
+            continue
+    return [_f(sev, title, detail)
+            for sev, title, detail in classify_listeners(parse_ss_listeners(r.out), proc_ports)]
+
+
+def _check_modules() -> list[Finding]:
+    try:
+        with open("/proc/modules") as fh:
+            mods = parse_proc_modules(fh.read())
+    except OSError:
+        return []
+    try:
+        loadable = {m for m in os.listdir("/sys/module")
+                    if os.path.exists(f"/sys/module/{m}/initstate")}
+    except OSError:
+        loadable = set()
+    return [_f(sev, title, detail) for sev, title, detail in classify_modules(mods, loadable)]
+
+
+def _check_rootkit() -> list[Finding]:
+    """Rootkit indicators (#40). Root only: without it other users' processes
+    and socket owners are invisible, which would read as 'hidden'."""
+    if not is_root():
+        return []
+    return _check_hidden_pids() + _check_hidden_ports() + _check_modules()
+
+
 _RC_HIJACK_FILES = (".bashrc", ".bash_profile", ".bash_login", ".profile",
                     ".zshrc", ".zprofile")
 
@@ -1269,7 +1674,9 @@ def audit(allow_forced: list[str] | None = None,
                 + check_connections(allow=rules, hits=hits, recognised=recognised)
                 + check_persistence(allow_forced, forced_hits)
                 + _check_proc_origin() + _check_pkg_integrity()
-                + _check_accounts() + _check_accepted_password() + _check_suid())
+                + _check_accounts() + _check_accepted_password() + _check_suid()
+                + _check_caps()
+                + _check_rootkit())
     findings.sort(key=lambda f: f.severity.rank, reverse=True)
     if notes is not None:
         notes["allowed_outbound_hits"] = hits
