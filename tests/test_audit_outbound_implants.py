@@ -76,3 +76,16 @@ def test_check_connections_flags_implants(monkeypatch):
     ]
     assert not any("curl" in f.title for f in fs)
     assert hits == {"tor:9001": 1}
+
+
+def test_plain_deleted_executable_is_medium(monkeypatch):
+    """A daemon not restarted after an upgrade: MEDIUM, not HIGH (#280)."""
+    ss = HDR + 'ESTAB 0 0 10.0.0.5:51010 45.142.212.10:443 users:(("old",pid=500,fd=4))'
+    monkeypatch.setattr(ad, "run", lambda *a, **k: Cmd(0, ss, ""))
+    fs = ad.check_connections(allow=[], hits={},
+                              proc_info=lambda pid: ("/usr/sbin/old (deleted)", "old",
+                                                     False, "0"))
+    assert [(f.severity, f.title) for f in fs] == [(
+        Severity.MEDIUM,
+        "possible implant/tunnel: old (pid 500, uid 0) -> 45.142.212.10:443: runs from a "
+        "deleted executable (or a daemon not restarted after an upgrade)")]

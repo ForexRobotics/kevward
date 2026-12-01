@@ -94,7 +94,9 @@
   tool (GSocket `gs-netcat`/`gs-dbus`…, `revsocks`, `pysoxy`), wears a
   kernel-thread name, or has `HISTFILE=/dev/null` in its environment — with pid,
   owner uid, remote ip:port and the reason. `allowed_outbound` never silences
-  these; an ordinary client (curl to a mirror) is not flagged.
+  these; an ordinary client (curl to a mirror) is not flagged. A plain deleted
+  executable outside temp/hidden paths is MEDIUM, not HIGH: it is usually a
+  daemon not restarted after an upgrade.
 
 - **audit: rootkit indicators (#40).** Read-only, root only, conservative: a
   process that exists but is absent from two `/proc` listings (hidden PID,

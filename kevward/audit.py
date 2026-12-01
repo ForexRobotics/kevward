@@ -228,6 +228,9 @@ _TUNNEL_NAMES = {
 }
 
 
+_DELETED_WHY = "runs from a deleted executable"
+
+
 def classify_outbound_proc(exe: str, comm: str = "",
                            histfile_null: bool = False) -> str | None:
     """Why the owner of an external outbound connection looks like an implant
@@ -242,7 +245,7 @@ def classify_outbound_proc(exe: str, comm: str = "",
     if "/." in exe:
         return "runs from a hidden directory"
     if exe.endswith(" (deleted)"):
-        return "runs from a deleted executable (or a daemon not restarted after an upgrade)"
+        return _DELETED_WHY + " (or a daemon not restarted after an upgrade)"
     path = exe[: -len(" (deleted)")] if exe.endswith(" (deleted)") else exe
     names = {comm.strip().lower(), os.path.basename(path).lower()} - {""}
     hit = names & _TUNNEL_NAMES
@@ -535,7 +538,11 @@ def check_connections(max_info: int = 15,
         exe, comm, histnull, uid = proc_info(pid)
         why = classify_outbound_proc(exe, comm or proc, histnull)
         if why:
-            out.append(_f(Severity.HIGH,
+            # A plain deleted executable is usually a daemon not restarted after
+            # an upgrade (needrestart's case): worth a look, not an alarm (#280).
+            # A deleted file in a temp/hidden path stays HIGH (classified above).
+            sev = Severity.MEDIUM if why.startswith(_DELETED_WHY) else Severity.HIGH
+            out.append(_f(sev,
                           f"possible implant/tunnel: {proc or '?'} (pid {pid}, uid "
                           f"{uid or '?'}) -> {phost}:{pport}: {why}",
                           detail=f"{exe} | {line.strip()}"[:200]))
