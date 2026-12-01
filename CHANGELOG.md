@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.25.0
+
+Contributed by outside developers (thank you): new report plugins for
+common server software, three new audit checks (file capabilities, outbound
+implants/tunnels, rootkit indicators) and an Alpine Linux (apk) backend. New
+plugins only report what is installed; hosts may show new findings after the
+upgrade.
 
 - **report: HAProxy (#1).** An apt `haproxy` plugin: pending security /
   minor updates, KEV term `haproxy`.
