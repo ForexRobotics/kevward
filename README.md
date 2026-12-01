@@ -276,6 +276,12 @@ It flags, for a human to confirm:
   without the setuid bit. HIGH on a shell/interpreter, in a temp or hidden path,
   or with every capability; MEDIUM when no package owns the file; LOW on a
   packaged file, to confirm it is intended.
+- **Rootkit indicators** — discrepancies between two views of the same kernel
+  state (root only): a live process missing from the `/proc` listing (hidden
+  PID), a listener `ss` sees but `/proc/net/tcp*` does not (hidden port), a
+  userspace listener no visible process owns, a module in `/sys/module` missing
+  from `/proc/modules` (hidden module), and out-of-tree / unsigned /
+  force-loaded modules other than well-known vendor drivers (LOW, to confirm).
 - **Package integrity** — installed files whose checksum no longer matches the
   package (`dpkg --verify`), i.e. a modified / backdoored system binary — with no
   stored baseline for an attacker to tamper with. (Non-Debian hosts are skipped.)

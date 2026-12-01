@@ -172,6 +172,14 @@ qemu awareness, and versioned JSON with a 1.x stability policy. Updating with
   kernel-thread name, or has `HISTFILE=/dev/null` in its environment — with pid,
   owner uid, remote ip:port and the reason. `allowed_outbound` never silences
   these; an ordinary client (curl to a mirror) is not flagged.
+- **audit: rootkit indicators (#40).** Read-only, root only, conservative: a
+  process that exists but is absent from two `/proc` listings (hidden PID,
+  threads excluded, time-bounded probe), a TCP listener netlink (`ss`) reports
+  but `/proc/net/tcp*` does not (hidden port, HIGH), a userspace listener
+  (inode ≠ 0) with no owning process (MEDIUM; kernel nfsd/lockd skipped), a
+  module in `/sys/module` missing from `/proc/modules` (hidden module, HIGH),
+  and out-of-tree / unsigned / force-loaded modules other than well-known
+  vendor/DKMS drivers (LOW).
 
 - **JSON is versioned; 1.x stability policy (#116).** Every JSON document has
   `schema_version: 1` and `kevward_version` (`check`/`report`, `trends`,
