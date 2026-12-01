@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **report: HAProxy (#1).** An apt `haproxy` plugin: pending security /
+  minor updates, KEV term `haproxy`.
+
+- **report: Exim (#131).** An apt `exim` plugin (`exim4` and its daemon
+  packages): pending security / minor updates, KEV term `exim`.
+
+- **report: Apache Tomcat (#135).** An apt `tomcat` plugin (`tomcat9` on
+  22.04, `tomcat10` on 24.04): pending security / minor updates, KEV term
+  `apache:tomcat`.
+
 ## 0.24.0
 
 Under truthgate's enforce mode, apply now opens its own maintenance window,
