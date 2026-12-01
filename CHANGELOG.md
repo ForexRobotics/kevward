@@ -80,6 +80,40 @@
 - **report: Postfix (#129).** An apt `postfix` plugin with relay / exposure
   configuration checks (`postconf`).
 
+- **audit: dangerous file capabilities (#38).** `getcap -r` over the SUID scan
+  directories and homes (read-only); a binary carrying a capability that
+  amounts to root or to any-file access (`cap_setuid`, `cap_dac_override`,
+  `cap_sys_admin`, `cap_sys_ptrace`, …) is HIGH on a shell/interpreter, in a
+  temp or hidden path, or with every capability; MEDIUM when no package owns it
+  (`dpkg-query -S`); LOW on a packaged file. Network capabilities such as
+  `cap_net_raw` (ping) are not flagged.
+
+- **audit: outbound implants and tunnels (#31).** The outbound-connection check
+  now also flags (HIGH, on any port) an established external connection whose
+  process runs from a temp/hidden or deleted executable, is a known tunnel/relay
+  tool (GSocket `gs-netcat`/`gs-dbus`…, `revsocks`, `pysoxy`), wears a
+  kernel-thread name, or has `HISTFILE=/dev/null` in its environment — with pid,
+  owner uid, remote ip:port and the reason. `allowed_outbound` never silences
+  these; an ordinary client (curl to a mirror) is not flagged.
+
+- **audit: rootkit indicators (#40).** Read-only, root only, conservative: a
+  process that exists but is absent from two `/proc` listings (hidden PID,
+  threads excluded, time-bounded probe), a TCP listener netlink (`ss`) reports
+  but `/proc/net/tcp*` does not (hidden port, HIGH), a userspace listener
+  (inode ≠ 0) with no owning process (MEDIUM; kernel nfsd/lockd skipped), a
+  module in `/sys/module` missing from `/proc/modules` (hidden module, HIGH),
+  and out-of-tree / unsigned / force-loaded modules other than well-known
+  vendor/DKMS drivers (LOW).
+
+- **backend: Alpine Linux / apk (#2).** `plugins/_apk.py` mirrors `_apt.py`:
+  pending upgrades from `apk list --upgradable` (or `apk version -l '<'` on
+  older apk-tools), computed once per run; an upgrade is a security update when
+  the Alpine secdb (secdb.alpinelinux.org, cached 12h, fail-soft: offline
+  nothing is called "security") lists a fix between the installed and the new
+  version, with the CVEs in the finding. `apply` runs `apk add --upgrade`:
+  dry-run by default, root required. Two plugins use it: `apk` (every pending
+  upgrade host-wide) and `openssh-apk`. A no-op on hosts without apk.
+
 ## 0.24.0
 
 Under truthgate's enforce mode, apply now opens its own maintenance window,
@@ -158,37 +192,6 @@ named keys), `apply` refuses to break a host truthgate enforces, and the
 protocol is written down (CC0, with test vectors). Also: multipass / snap /
 qemu awareness, and versioned JSON with a 1.x stability policy. Updating with
 `self.update` is enough; existing console keys keep working.
-- **audit: dangerous file capabilities (#38).** `getcap -r` over the SUID scan
-  directories and homes (read-only); a binary carrying a capability that
-  amounts to root or to any-file access (`cap_setuid`, `cap_dac_override`,
-  `cap_sys_admin`, `cap_sys_ptrace`, …) is HIGH on a shell/interpreter, in a
-  temp or hidden path, or with every capability; MEDIUM when no package owns it
-  (`dpkg-query -S`); LOW on a packaged file. Network capabilities such as
-  `cap_net_raw` (ping) are not flagged.
-- **audit: outbound implants and tunnels (#31).** The outbound-connection check
-  now also flags (HIGH, on any port) an established external connection whose
-  process runs from a temp/hidden or deleted executable, is a known tunnel/relay
-  tool (GSocket `gs-netcat`/`gs-dbus`…, `revsocks`, `pysoxy`), wears a
-  kernel-thread name, or has `HISTFILE=/dev/null` in its environment — with pid,
-  owner uid, remote ip:port and the reason. `allowed_outbound` never silences
-  these; an ordinary client (curl to a mirror) is not flagged.
-- **audit: rootkit indicators (#40).** Read-only, root only, conservative: a
-  process that exists but is absent from two `/proc` listings (hidden PID,
-  threads excluded, time-bounded probe), a TCP listener netlink (`ss`) reports
-  but `/proc/net/tcp*` does not (hidden port, HIGH), a userspace listener
-  (inode ≠ 0) with no owning process (MEDIUM; kernel nfsd/lockd skipped), a
-  module in `/sys/module` missing from `/proc/modules` (hidden module, HIGH),
-  and out-of-tree / unsigned / force-loaded modules other than well-known
-  vendor/DKMS drivers (LOW).
-- **backend: Alpine Linux / apk (#2).** `plugins/_apk.py` mirrors `_apt.py`:
-  pending upgrades from `apk list --upgradable` (or `apk version -l '<'` on
-  older apk-tools), computed once per run; an upgrade is a security update when
-  the Alpine secdb (secdb.alpinelinux.org, cached 12h, fail-soft: offline
-  nothing is called "security") lists a fix between the installed and the new
-  version, with the CVEs in the finding. `apply` runs `apk add --upgrade`:
-  dry-run by default, root required. Two plugins use it: `apk` (every pending
-  upgrade host-wide) and `openssh-apk`. A no-op on hosts without apk.
-
 - **JSON is versioned; 1.x stability policy (#116).** Every JSON document has
   `schema_version: 1` and `kevward_version` (`check`/`report`, `trends`,
   `firewall`, `harden list`, `schedule status`, `schedule-reboot --status`,
