@@ -108,6 +108,11 @@ qemu awareness, and versioned JSON with a 1.x stability policy. Updating with
   as text: no `-l` or a non-loopback `-l` is MEDIUM (memcached has no
   authentication); UDP on while exposed is LOW (`-U` other than 0, or a
   version before 1.5.6 without `-U 0`). A unix socket (`-s`) gives no finding.
+- **report: Webmin (#137).** An apt `webmin` plugin (KEV term `webmin`).
+  Its updates come from Webmin's own repository, so they are minor upgrades
+  unless that origin is in `[apt] security_origins`. A
+  `/etc/webmin/miniserv.conf` without an `allow=` restriction (and not bound
+  to loopback) is LOW.
 
 - **JSON is versioned; 1.x stability policy (#116).** Every JSON document has
   `schema_version: 1` and `kevward_version` (`check`/`report`, `trends`,

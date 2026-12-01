@@ -101,6 +101,8 @@ detected at runtime: `apt`, `composer`, `npm`, `wp` (wp-cli), `fail2ban`,
 | Runtimes    | PHP, Node.js |
 | Apps        | Composer/Laravel, WordPress, Node-RED *(report-only)* |
 | Access      | OpenSSH (sshd), ufw |
+| Apps        | Composer/Laravel, WordPress *(report-only)* |
+| Access      | OpenSSH (sshd), ufw, Webmin |
 
 Any service not installed is silently skipped. Adding another is one file —
 see [CONTRIBUTING.md](CONTRIBUTING.md).
