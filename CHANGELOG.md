@@ -127,6 +127,10 @@ qemu awareness, and versioned JSON with a 1.x stability policy. Updating with
   origin is in `[apt] security_origins`. `/etc/mongod.conf` is read as text
   (no YAML dependency): `bindIp` 0.0.0.0 / :: or `bindIpAll` without
   `security.authorization: enabled` (or a `keyFile`) is MEDIUM.
+- **report: Dovecot (#130).** An apt `dovecot` plugin (security / minor
+  updates, KEV term `dovecot`) that also checks `doveconf -n`: plain-text
+  auth allowed (`disable_plaintext_auth = no` / `auth_allow_cleartext = yes`)
+  with `ssl = no` is MEDIUM.
 
 - **JSON is versioned; 1.x stability policy (#116).** Every JSON document has
   `schema_version: 1` and `kevward_version` (`check`/`report`, `trends`,
