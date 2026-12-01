@@ -103,6 +103,7 @@ detected at runtime: `apt`, `composer`, `npm`, `wp` (wp-cli), `fail2ban`,
 | Runtimes    | PHP, Node.js |
 | Apps        | Composer/Laravel, WordPress, Node-RED *(report-only)* |
 | Apps        | Composer/Laravel, WordPress, Roundcube *(report-only)* |
+| Apps        | Composer/Laravel, WordPress, phpMyAdmin *(report-only)* |
 | Access      | OpenSSH (sshd), ufw |
 | Apps        | Composer/Laravel, WordPress *(report-only)* |
 | Access      | OpenSSH (sshd), ufw, Webmin |
