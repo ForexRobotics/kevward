@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **report: HAProxy (#1).** An apt `haproxy` plugin: pending security /
+  minor updates, KEV term `haproxy`.
+
+- **report: Exim (#131).** An apt `exim` plugin (`exim4` and its daemon
+  packages): pending security / minor updates, KEV term `exim`.
+
+- **report: Apache Tomcat (#135).** An apt `tomcat` plugin (`tomcat9` on
+  22.04, `tomcat10` on 24.04): pending security / minor updates, KEV term
+  `apache:tomcat`.
+
 ## 0.24.0
 
 Under truthgate's enforce mode, apply now opens its own maintenance window,
@@ -78,12 +90,6 @@ named keys), `apply` refuses to break a host truthgate enforces, and the
 protocol is written down (CC0, with test vectors). Also: multipass / snap /
 qemu awareness, and versioned JSON with a 1.x stability policy. Updating with
 `self.update` is enough; existing console keys keep working.
-
-- **report: HAProxy (#1).** An apt `haproxy` plugin: pending security /
-  minor updates, KEV term `haproxy`.
-
-- **report: Exim (#131).** An apt `exim` plugin (`exim4` and its daemon
-  packages): pending security / minor updates, KEV term `exim`.
 
 - **JSON is versioned; 1.x stability policy (#116).** Every JSON document has
   `schema_version: 1` and `kevward_version` (`check`/`report`, `trends`,
