@@ -12,6 +12,74 @@
   22.04, `tomcat10` on 24.04): pending security / minor updates, KEV term
   `apache:tomcat`.
 
+- **report: Node-RED (#140).** A read-only `nodered` plugin: detects a global
+  or per-user npm install, `~/.node-red` or `nodered.service`, reports the
+  version (INFO) and matches CISA KEV on `node-red`. A `settings.js` with no
+  active `adminAuth` while the editor listens on a non-loopback address
+  (`uiHost` unset or not loopback, editor not disabled) is MEDIUM: the editor
+  can run any code. `settings.js` is read as text and never executed.
+
+- **report: Mosquitto (#128).** An apt `mosquitto` plugin (security / minor
+  updates, KEV term `mosquitto`) that also reads `/etc/mosquitto/mosquitto.conf`
+  and its `include_dir` as text: a listener on a non-loopback address that
+  allows anonymous clients is MEDIUM, one without TLS is LOW. Mosquitto 2.x
+  defaults (no anonymous access, loopback only without a listener), 1.x
+  defaults and `per_listener_settings` are respected; the broker is never
+  contacted.
+
+- **report: Memcached (#136).** An apt `memcached` plugin (security /
+  minor updates, KEV term `memcached`) that also reads `/etc/memcached.conf`
+  as text: no `-l` or a non-loopback `-l` is MEDIUM (memcached has no
+  authentication); UDP on while exposed is LOW (`-U` other than 0, or a
+  version before 1.5.6 without `-U 0`). A unix socket (`-s`) gives no finding.
+
+- **report: Webmin (#137).** An apt `webmin` plugin (KEV term `webmin`).
+  Its updates come from Webmin's own repository, so they are minor upgrades
+  unless that origin is in `[apt] security_origins`. A
+  `/etc/webmin/miniserv.conf` without an `allow=` restriction (and not bound
+  to loopback) is LOW.
+
+- **report: Samba (#133).** An apt `samba` plugin (security / minor
+  updates, KEV term `samba`) that also checks the `[global]` section of
+  `testparm -s`: SMB1 allowed (`server min protocol` NT1 or lower) is LOW;
+  no `interfaces` + `bind interfaces only = yes` restriction is LOW.
+
+- **report: BIND9 (#132).** An apt `bind9` plugin (security / minor
+  updates, KEV term `isc:bind`) that also parses `named-checkconf -p`: an
+  open resolver (recursion on and the effective recursion ACL — 
+  `allow-recursion`, else `allow-query-cache`, else `allow-query`, else
+  `localnets; localhost;` — includes `any`) is MEDIUM, per `view`.
+
+- **report: MongoDB (#127).** An apt `mongodb` plugin (KEV term
+  `mongodb`). Updates from repo.mongodb.org are minor upgrades unless that
+  origin is in `[apt] security_origins`. `/etc/mongod.conf` is read as text
+  (no YAML dependency): `bindIp` 0.0.0.0 / :: or `bindIpAll` without
+  `security.authorization: enabled` (or a `keyFile`) is MEDIUM.
+
+- **report: Dovecot (#130).** An apt `dovecot` plugin (security / minor
+  updates, KEV term `dovecot`) that also checks `doveconf -n`: plain-text
+  auth allowed (`disable_plaintext_auth = no` / `auth_allow_cleartext = yes`)
+  with `ssl = no` is MEDIUM.
+
+- **report: ProFTPD and vsftpd (#134).** Two apt plugins (`proftpd`:
+  `proftpd-basic` on 22.04 / `proftpd-core` on 24.04; `vsftpd`), KEV terms
+  `proftpd` / `vsftpd`. Configs are read as text (ProFTPD's `Include`s
+  followed): anonymous login is MEDIUM, no TLS is LOW.
+
+- **report: Roundcube (#138).** A report-only `roundcube` plugin (KEV term
+  `roundcube`): every install under the scan roots (apt in
+  /usr/share/roundcube or a tarball under /var/www, /srv) is reported as INFO
+  with the `RCMAIL_VERSION` from `program/include/iniset.php`; pending apt
+  updates too when the package is installed.
+
+- **report: phpMyAdmin (#139).** A report-only `phpmyadmin` plugin (KEV term
+  `phpmyadmin`): apt (/usr/share/phpmyadmin) and tarball installs are
+  reported as INFO with their version (Version.php for 5.x/6.x, Config.php for
+  4.x); an install under a web root, or one aliased by the apache/nginx
+  config, is LOW so the operator confirms it is access-restricted.
+- **report: Postfix (#129).** An apt `postfix` plugin with relay / exposure
+  configuration checks (`postconf`).
+
 ## 0.24.0
 
 Under truthgate's enforce mode, apply now opens its own maintenance window,
@@ -90,7 +158,6 @@ named keys), `apply` refuses to break a host truthgate enforces, and the
 protocol is written down (CC0, with test vectors). Also: multipass / snap /
 qemu awareness, and versioned JSON with a 1.x stability policy. Updating with
 `self.update` is enough; existing console keys keep working.
-
 - **JSON is versioned; 1.x stability policy (#116).** Every JSON document has
   `schema_version: 1` and `kevward_version` (`check`/`report`, `trends`,
   `firewall`, `harden list`, `schedule status`, `schedule-reboot --status`,

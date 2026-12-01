@@ -93,11 +93,15 @@ detected at runtime: `apt`, `composer`, `npm`, `wp` (wp-cli), `fail2ban`,
 | Area        | Services |
 |-------------|----------|
 | Base system | apt (host-wide updates, reboot detection) |
-| Web servers | nginx, Apache (`apache2`), HAProxy |
-| Databases   | MySQL, MariaDB, PostgreSQL, Redis |
+| Web servers | nginx, Apache (`apache2`), HAProxy, Apache Tomcat |
+| Databases   | MySQL, MariaDB, PostgreSQL, Redis, Memcached, MongoDB |
+| Mail        | Postfix, Exim, Dovecot, Roundcube *(report-only)* |
+| DNS         | BIND9 |
+| File sharing | Samba, ProFTPD, vsftpd |
+| Messaging   | Mosquitto (MQTT) |
 | Runtimes    | PHP, Node.js |
-| Apps        | Composer/Laravel, WordPress *(report-only)* |
-| Access      | OpenSSH (sshd), ufw |
+| Apps        | Composer/Laravel, WordPress, Node-RED, phpMyAdmin *(report-only)* |
+| Access      | OpenSSH (sshd), ufw, Webmin |
 
 Any service not installed is silently skipped. Adding another is one file —
 see [CONTRIBUTING.md](CONTRIBUTING.md).
