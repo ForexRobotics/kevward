@@ -131,6 +131,10 @@ qemu awareness, and versioned JSON with a 1.x stability policy. Updating with
   updates, KEV term `dovecot`) that also checks `doveconf -n`: plain-text
   auth allowed (`disable_plaintext_auth = no` / `auth_allow_cleartext = yes`)
   with `ssl = no` is MEDIUM.
+- **report: ProFTPD and vsftpd (#134).** Two apt plugins (`proftpd`:
+  `proftpd-basic` on 22.04 / `proftpd-core` on 24.04; `vsftpd`), KEV terms
+  `proftpd` / `vsftpd`. Configs are read as text (ProFTPD's `Include`s
+  followed): anonymous login is MEDIUM, no TLS is LOW.
 
 - **JSON is versioned; 1.x stability policy (#116).** Every JSON document has
   `schema_version: 1` and `kevward_version` (`check`/`report`, `trends`,
