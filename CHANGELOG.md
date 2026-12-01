@@ -117,6 +117,11 @@ qemu awareness, and versioned JSON with a 1.x stability policy. Updating with
   updates, KEV term `samba`) that also checks the `[global]` section of
   `testparm -s`: SMB1 allowed (`server min protocol` NT1 or lower) is LOW;
   no `interfaces` + `bind interfaces only = yes` restriction is LOW.
+- **report: BIND9 (#132).** An apt `bind9` plugin (security / minor
+  updates, KEV term `isc:bind`) that also parses `named-checkconf -p`: an
+  open resolver (recursion on and the effective recursion ACL — 
+  `allow-recursion`, else `allow-query-cache`, else `allow-query`, else
+  `localnets; localhost;` — includes `any`) is MEDIUM, per `view`.
 
 - **JSON is versioned; 1.x stability policy (#116).** Every JSON document has
   `schema_version: 1` and `kevward_version` (`check`/`report`, `trends`,
