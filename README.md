@@ -96,6 +96,8 @@ detected at runtime: `apt`, `composer`, `npm`, `wp` (wp-cli), `fail2ban`,
 | Web servers | nginx, Apache (`apache2`), HAProxy |
 | Databases   | MySQL, MariaDB, PostgreSQL, Redis |
 | Messaging   | Mosquitto (MQTT) |
+| Web servers | nginx, Apache (`apache2`) |
+| Databases   | MySQL, MariaDB, PostgreSQL, Redis, Memcached |
 | Runtimes    | PHP, Node.js |
 | Apps        | Composer/Laravel, WordPress, Node-RED *(report-only)* |
 | Access      | OpenSSH (sshd), ufw |
