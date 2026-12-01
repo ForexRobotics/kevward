@@ -103,6 +103,7 @@ detected at runtime: `apt`, `composer`, `npm`, `wp` (wp-cli), `fail2ban`,
 | Access      | OpenSSH (sshd), ufw |
 | Apps        | Composer/Laravel, WordPress *(report-only)* |
 | Access      | OpenSSH (sshd), ufw, Webmin |
+| File sharing | Samba |
 
 Any service not installed is silently skipped. Adding another is one file —
 see [CONTRIBUTING.md](CONTRIBUTING.md).

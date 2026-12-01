@@ -113,6 +113,10 @@ qemu awareness, and versioned JSON with a 1.x stability policy. Updating with
   unless that origin is in `[apt] security_origins`. A
   `/etc/webmin/miniserv.conf` without an `allow=` restriction (and not bound
   to loopback) is LOW.
+- **report: Samba (#133).** An apt `samba` plugin (security / minor
+  updates, KEV term `samba`) that also checks the `[global]` section of
+  `testparm -s`: SMB1 allowed (`server min protocol` NT1 or lower) is LOW;
+  no `interfaces` + `bind interfaces only = yes` restriction is LOW.
 
 - **JSON is versioned; 1.x stability policy (#116).** Every JSON document has
   `schema_version: 1` and `kevward_version` (`check`/`report`, `trends`,
