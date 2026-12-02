@@ -123,6 +123,10 @@ def parse_livepatch(pro_status_text: str) -> str:
 
 
 def livepatch_status() -> str:
+    from .util import is_debian
+
+    if is_debian():
+        return "not-applicable"
     if not have("pro"):
         return "pro-not-installed"
     r = run(["pro", "status"], timeout=30)
@@ -206,13 +210,16 @@ def check() -> list[Finding]:
                 detail="apply with: kevward harden apply --yes",
             ))
 
-    lp = livepatch_status()
-    if lp in ("disabled", "not-attached"):
-        f.append(Finding(
-            "harden", FindingKind.CONFIG, Severity.INFO,
-            "Ubuntu Livepatch not active — kernel fixes need a reboot",
-            detail=f"status: {lp}. Attaching Ubuntu Pro (free tier) enables it.",
-        ))
+    from .util import is_debian
+
+    if not is_debian():
+        lp = livepatch_status()
+        if lp in ("disabled", "not-attached"):
+            f.append(Finding(
+                "harden", FindingKind.CONFIG, Severity.INFO,
+                "Ubuntu Livepatch not active — kernel fixes need a reboot",
+                detail=f"status: {lp}. Attaching Ubuntu Pro (free tier) enables it.",
+            ))
 
     ports = public_listeners()
     if ports:

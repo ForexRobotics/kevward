@@ -365,8 +365,15 @@ def installed_by_source() -> dict[str, list[tuple[str, str]]]:
     return parse_installed(r.out) if r.ok else {}
 
 
-def notices_url(source: str, codename: str) -> str | None:
-    """Ubuntu Security Notices for this source package and release."""
+def notices_url(source: str, codename: str, *, os_id: str | None = None) -> str | None:
+    """Security notices/tracker URL for this source package and release."""
+    if not source:
+        return None
+    from ..util import os_id as _host_os_id
+
+    distro = (_host_os_id() if os_id is None else os_id).lower()
+    if distro == "debian":
+        return f"https://security-tracker.debian.org/tracker/source-package/{source}"
     if not codename:
         return None
     return (

@@ -82,7 +82,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -e .
 ```
 
-**Requires Python 3.10+** (Ubuntu 22.04 and newer). The only dependency is
+**Requires Python 3.10+** (Ubuntu 22.04 and newer; Debian 12 `bookworm` and 13 `trixie` are also supported for `report`, though per-CVE version lookup from `ubuntu.com` is not available on Debian yet). The only dependency is
 `tomli`, and only on Python 3.10 — on 3.11+ the standard library's `tomllib`
 is used and kevward has no dependencies at all. Optional host tools are
 detected at runtime: `apt`, `composer`, `npm`, `wp` (wp-cli), `fail2ban`,

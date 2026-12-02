@@ -231,3 +231,46 @@ def pkg_needs_reboot(pkg: str) -> bool:
         or pkg == "libc6"
         or pkg.startswith("libc6-")
     )
+
+
+def parse_os_release(text: str) -> dict[str, str]:
+    """Parse ``/etc/os-release`` content into a dict of key -> unquoted value. Pure."""
+    out: dict[str, str] = {}
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key = key.strip()
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+            val = val[1:-1]
+        out[key] = val
+    return out
+
+
+_OS_RELEASE_CACHE: dict[str, dict[str, str]] = {}
+
+
+def os_release(path: str | os.PathLike = "/etc/os-release") -> dict[str, str]:
+    """Read and cache ``/etc/os-release`` (returns ``{}`` if missing/unreadable)."""
+    key = str(path)
+    if key in _OS_RELEASE_CACHE:
+        return dict(_OS_RELEASE_CACHE[key])
+    try:
+        with open(key, encoding="utf-8", errors="replace") as fh:
+            parsed = parse_os_release(fh.read())
+    except OSError:
+        parsed = {}
+    _OS_RELEASE_CACHE[key] = parsed
+    return dict(parsed)
+
+
+def os_id() -> str:
+    """Lowercase ``ID`` from ``/etc/os-release`` (e.g. ``'ubuntu'``, ``'debian'``)."""
+    return os_release().get("ID", "").lower()
+
+
+def is_debian() -> bool:
+    """True when running on Debian (``ID=debian`` in ``/etc/os-release``)."""
+    return os_id() == "debian"
