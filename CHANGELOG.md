@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **report: Apache ActiveMQ (#309).** An apt `activemq` plugin: pending
+  security / minor updates, KEV term `activemq`.
+
 ## 0.25.0
 
 Contributed by outside developers (thank you): new report plugins for

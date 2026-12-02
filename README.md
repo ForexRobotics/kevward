@@ -98,7 +98,7 @@ detected at runtime: `apt`, `composer`, `npm`, `wp` (wp-cli), `fail2ban`,
 | Mail        | Postfix, Exim, Dovecot, Roundcube *(report-only)* |
 | DNS         | BIND9 |
 | File sharing | Samba, ProFTPD, vsftpd |
-| Messaging   | Mosquitto (MQTT) |
+| Messaging   | Mosquitto (MQTT), Apache ActiveMQ |
 | Runtimes    | PHP, Node.js |
 | Apps        | Composer/Laravel, WordPress, Node-RED, phpMyAdmin *(report-only)* |
 | Access      | OpenSSH (sshd), ufw, Webmin |
