@@ -214,3 +214,22 @@ def test_change_finding_names_the_key():
     assert "(key console-operate) from 203.0.113.5" in f[0].title
     f = gate_change_findings([{"time": "t", "client": "203.0.113.5", "changes": {}}])
     assert "key" not in f[0].title and "from 203.0.113.5" in f[0].title
+
+
+def test_report_get_lang(env):
+    """report.get {"lang": ...}: the HTML in another language (console L10N)."""
+    path, _ = env
+    rd = Config.load(path).report_dir
+    (rd / "report.de.html").write_text("<html lang='de'>Befunde</html>")
+    d = call(env, {"op": "report.get", "args": {"format": "html", "lang": "de"}})["data"]
+    assert d["content"] == "<html lang='de'>Befunde</html>" and d["lang"] == "de"
+    assert d["path"].endswith("report.de.html")
+    # no lang: the main report, in the configured language
+    assert call(env, {"op": "report.get"})["data"]["lang"] == "en"
+    # a report written before per-language copies: the main one when it matches
+    d = call(env, {"op": "report.get", "args": {"lang": "en"}})["data"]
+    assert d["content"] == "<html>r</html>"
+    assert call(env, {"op": "report.get", "args": {"lang": "ja"}})["code"] == "not_found"
+    for bad in ({"lang": "fr"}, {"lang": 1}, {"format": "data", "lang": "de"}):
+        assert call(env, {"op": "report.get", "args": bad})["code"] == "bad_request"
+    assert call(env, {"op": "report.get", "args": {"format": "json"}})["data"]["lang"] is None

@@ -15,6 +15,7 @@ from kevward.config import Config
 from kevward.engine import RunResult
 from kevward.model import Finding, FindingKind, ServiceReport, Severity
 from kevward.reporting import html as H
+from kevward.reporting.html import render
 from kevward.reporting.i18n import JA, normalize, translator
 
 HTML_SRC = Path(H.__file__).read_text()
@@ -122,8 +123,9 @@ def test_config_and_cli(tmp_path, monkeypatch):
     seen = {}
 
     def fake_render(result, lang=None):
-        seen["lang"] = lang
-        return "<html></html>"
+        seen.setdefault("lang", lang)     # the main report is rendered first
+        seen.setdefault("all", []).append(lang)
+        return f"<html lang='{lang}'></html>"
 
     import kevward.reporting.html as html_mod
     monkeypatch.setattr(html_mod, "render", fake_render)
@@ -133,6 +135,11 @@ def test_config_and_cli(tmp_path, monkeypatch):
     p.write_text('[report]\nlang = "ja"\n[update]\ncheck = false\n')
     cli.main(["report", "-c", str(p), "-o", str(out)])
     assert seen["lang"] == "ja"
+    # every language is written next to it, for consoles (report.get lang)
+    assert seen["all"] == ["ja", "en", "ja", "de"]
+    assert (tmp_path / "r.de.html").read_text() == "<html lang='de'></html>"
+    assert (tmp_path / "r.html").read_text() == "<html lang='ja'></html>"
+    seen.clear()
     cli.main(["report", "-c", str(p), "-o", str(out), "--lang", "en"])
     assert seen["lang"] == "en"
 
@@ -166,3 +173,14 @@ def test_rows_carry_untranslated_keys():
         assert "<tr data-severity='low' data-kind='audit'>" in out
     out = H.render(r, lang="ja")
     assert "<td class='kind' title='security_update'>セキュリティ更新</td>" in out
+
+
+def test_german_catalog_complete_and_rendered():
+    from kevward.reporting import i18n
+
+    assert list(i18n.DE) == list(i18n.JA)                  # same messages
+    assert i18n.normalize("de_DE.UTF-8") == "de"
+    r = RunResult("h", "t", "Linux")
+    html = render(r, lang="de")
+    assert "<html lang=\"de\">" in html and "kevward-Bericht — h" in html
+    assert "Dieser Host" in html

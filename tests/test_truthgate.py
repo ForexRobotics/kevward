@@ -202,6 +202,7 @@ def test_capabilities_without_truthgate(env, tmp_path):
     assert set(d["products"]) == {"kevward"}
     assert "gate.capabilities" in d["products"]["kevward"]["ops"]
     assert "config.set" not in d["products"]["kevward"]["ops"]
+    assert d["products"]["kevward"]["report_langs"] == ["en", "ja", "de"]
 
 
 def test_capabilities_with_truthgate(env):

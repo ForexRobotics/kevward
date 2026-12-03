@@ -114,9 +114,12 @@ def capabilities(role: str, cfg, ops: list[str], *, client: str, key: str | None
     """``gate.capabilities``: kevward's ops for this role, and truthgate's
     capabilities when it is installed and answers in time (else omitted)."""
     from . import __version__
+    from .reporting.i18n import SUPPORTED
     from .ssh_gate import PROTOCOL
 
-    products: dict = {"kevward": {"version": __version__, "ops": ops}}
+    products: dict = {"kevward": {"version": __version__, "ops": ops,
+                                  # report.get {"format":"html","lang":...}
+                                  "report_langs": list(SUPPORTED)}}
     try:
         r = relay(b'{"op":"truthgate.capabilities"}', role, cfg, client=client, key=key,
                   timeout=cfg.ssh_gate.truthgate_capabilities_timeout_s,

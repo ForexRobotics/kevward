@@ -393,12 +393,25 @@ def _post_update(runner, prefix: Path, env: dict) -> dict:
 
 
 def op_report_get(cfg: Config, args: dict) -> dict:
+    from .reporting.i18n import SUPPORTED
+
     fmt = args.get("format", "html")
     files = {"html": "report.html", "json": "last-run.json", "data": "report.json"}
     if fmt not in files:
         raise GateError("bad_request", "format must be 'html', 'json' (last run) or "
                         "'data' (the report's content, report.json)")
-    p = cfg.report_dir / files[fmt]
+    lang = args.get("lang")
+    if lang is not None:
+        # The HTML in another language (report.<lang>.html, written with every
+        # report since 0.27.0). JSON is language-neutral, so lang is HTML-only.
+        if fmt != "html":
+            raise GateError("bad_request", "lang applies to format 'html' only")
+        if not isinstance(lang, str) or lang not in SUPPORTED:
+            raise GateError("bad_request", "lang must be one of: " + ", ".join(SUPPORTED))
+    name = files[fmt] if lang is None else f"report.{lang}.html"
+    p = cfg.report_dir / name
+    if lang is not None and not p.exists() and lang == cfg.report.lang:
+        p = cfg.report_dir / files[fmt]    # written before 0.27.0: the main one is it
     try:
         raw = p.read_bytes()
         mtime = p.stat().st_mtime
@@ -413,7 +426,8 @@ def op_report_get(cfg: Config, args: dict) -> dict:
             content = json.loads(text)
         except ValueError:
             raise GateError("internal", f"{p} is not valid JSON") from None
-    return {"format": fmt, "path": str(p), "sha256": _sha(raw),
+    out_lang = (lang or cfg.report.lang) if fmt == "html" else None
+    return {"format": fmt, "lang": out_lang, "path": str(p), "sha256": _sha(raw),
             "mtime": datetime.fromtimestamp(mtime, timezone.utc).isoformat(timespec="seconds"),
             "content": content}
 

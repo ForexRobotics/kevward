@@ -99,6 +99,12 @@ The console's first call on every connection:
 ```
 
 - `gate_user`: the user this role's gate runs as (`root` for operate).
+- `products.kevward.report_langs` (0.27.0+): languages `report.get` can return
+  the HTML report in, e.g. `["en","ja","de"]`. Request one with
+  `{"op":"report.get","args":{"format":"html","lang":"de"}}`; the response
+  carries `lang`. An unknown language, or `lang` with `format` `json` / `data`
+  (language-neutral), is `bad_request`; a host that has not written a report
+  since upgrading answers `not_found` except for its configured language.
 - `client` (kevward, optional): the caller's address and whether this host
   already trusts it, so a console can warn before a few failed logins ban it:
   `{"address", "fail2ban_ignored", "firewall_allowed", "configured",
