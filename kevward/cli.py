@@ -33,6 +33,7 @@ from .engine import run as run_engine
 from .integrations import fail2ban, logwatch
 from .model import Severity
 from .plugin import detected_kev_terms, discover
+from .reporting.i18n import SUPPORTED as I18N_SUPPORTED
 
 
 def _add_common(p: argparse.ArgumentParser) -> None:
@@ -513,6 +514,18 @@ def _cmd_report(args) -> Path:
     tmp_html.write_text(render(result, lang=lang), encoding="utf-8")
     os.chmod(tmp_html, 0o644)
     tmp_html.replace(out)
+    # The same report in every language, for consoles that show another one
+    # (ssh-gate report.get {"lang": ...}): report.en.html, report.ja.html, ...
+    # A failure here never loses the main report.
+    for code in I18N_SUPPORTED:
+        try:
+            p_lang = lang_report_path(out, code)
+            tmp = p_lang.with_name(f".{p_lang.name}.tmp")
+            tmp.write_text(render(result, lang=code), encoding="utf-8")
+            os.chmod(tmp, 0o644)
+            tmp.replace(p_lang)
+        except Exception as exc:  # noqa: BLE001
+            print(f"kevward: could not write the {code} report: {exc}", file=sys.stderr)
     # The same run as data, for consoles and collectors (#211). A failure here
     # must not lose the HTML report that was just written.
     try:
@@ -527,6 +540,11 @@ def _cmd_report(args) -> Path:
     else:
         print(f"wrote {out}")
     return out
+
+
+def lang_report_path(out: Path, code: str) -> Path:
+    """report.html -> report.<code>.html (the per-language copy)."""
+    return out.with_name(f"{out.stem}.{code}{out.suffix}")
 
 
 def cmd_trends(args) -> int:
@@ -738,7 +756,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--trends", action="store_true", help="include CISA KEV trends (network)")
     r.add_argument("--audit", action="store_true",
                    help="include host compromise indicators (read-only; sudo for full view)")
-    r.add_argument("--lang", choices=["en", "ja"],
+    r.add_argument("--lang", choices=list(I18N_SUPPORTED),
                    help="report language (default: [report] lang in config, else en)")
     r.set_defaults(func=cmd_report)
 

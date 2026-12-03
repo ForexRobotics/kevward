@@ -115,7 +115,7 @@ kevward check -s nginx -s php # limit to specific services
 kevward trends                # actively-exploited CVEs relevant to this host
 kevward report --trends       # write an HTML posture + attacker-IP report
 sudo kevward report --trends --audit   # + fold in compromise indicators (audit)
-kevward report --lang ja      # report headings/labels in Japanese ([report] lang)
+kevward report --lang ja      # report headings/labels in Japanese (or de; [report] lang)
 kevward apply                 # DRY RUN: show what would be patched
 sudo kevward apply --yes      # actually apply security updates
 sudo kevward apply --yes --minor --reboot   # +minor upgrades, +schedule reboot
@@ -563,6 +563,10 @@ so an office line whose address changes does not leave old addresses in
 never touched, and fail2ban is checked, reloaded and verified (or put back).
 `client.exempt_clear` empties the slot. Every change is a low finding for 7
 days. Do not use it from a shared network (hotel, train, café).
+`report.get` takes `lang` (`{"format": "html", "lang": "de"}`) to return the
+report in another language: every report run also writes `report.en.html`,
+`report.ja.html` and `report.de.html` next to `report.html`, and
+`gate.capabilities` lists them as `report_langs`. JSON stays language-neutral.
 `gate.selfpaths` lists every path on the console's way in (launcher
 and its sha256, interpreter, login shell, sudo, package directory, every
 program kevward runs, the apply unit names), so an execution allow-list such

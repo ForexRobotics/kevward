@@ -105,7 +105,8 @@ min_sshd_failures = 20     # sshd failures for an IP to qualify (bans always do)
 # --------------------------------------------------------------------------- #
 # HTML report
 [report]
-# Language of the report's headings, labels and summary lines: "en" or "ja".
+# Language of the report's headings, labels and summary lines: "en", "ja" or
+# "de" (German, machine-assisted; corrections welcome).
 # Finding titles/details, JSON and CLI output stay English for now.
 # `kevward report --lang ja` overrides this for one run.
 # lang = "en"

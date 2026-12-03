@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 DEFAULT_LANG = "en"
-SUPPORTED = ("en", "ja")
+SUPPORTED = ("en", "ja", "de")
 
 Translator = Callable[..., str]
 
@@ -226,7 +226,284 @@ JA: dict[str, str] = {
         "{line} — <code>[audit] allowed_forced_commands</code> で設定済み（一致なし）",
 }
 
-CATALOGS: dict[str, dict[str, str]] = {"ja": JA}
+# German (requested with the console's L10N). Machine-assisted; native
+# review welcome. Same keys as JA.
+DE: dict[str, str] = {
+    'kevward report — {host}':
+        'kevward-Bericht — {host}',
+    '{os} · generated {generated}':
+        '{os} · erstellt {generated}',
+    'reboot required: <b>{reboot}</b> · {sched}':
+        'Neustart erforderlich: <b>{reboot}</b> · {sched}',
+    'kevward {version} · {config}':
+        'kevward {version} · {config}',
+    'YES':
+        'JA',
+    'no':
+        'nein',
+    'after pending updates':
+        'nach den ausstehenden Updates',
+    'reboot scheduled: <b>{when}</b>':
+        'Neustart geplant: <b>{when}</b>',
+    'apt lists: <b>refresh FAILED</b>':
+        'apt-Listen: <b>Aktualisierung FEHLGESCHLAGEN</b>',
+    'apt lists: <b>{when} UTC ({hours} h ago)</b>':
+        'apt-Listen: <b>{when} UTC (vor {hours} Std.)</b>',
+    'apt lists: {when} UTC ({hours} h ago)':
+        'apt-Listen: {when} UTC (vor {hours} Std.)',
+    '(previous report: {before}, {change})':
+        '(vorheriger Bericht: {before}, {change})',
+    'new check ({version})':
+        'neue Prüfung ({version})',
+    'new':
+        'neu',
+    'escalated: {was} → {now}':
+        'hochgestuft: {was} → {now}',
+    'since the previous report ({version}): {new_check} new check(s) · {new} new · {escalated} '
+    'escalated · {resolved} resolved':
+        'seit dem vorherigen Bericht ({version}): {new_check} neue Prüfung(en) · {new} neu · '
+        '{escalated} hochgestuft · {resolved} behoben',
+    'none':
+        'keine',
+    'unknown':
+        'unbekannt',
+    'config: {source}':
+        'Konfiguration: {source}',
+    'config: {source} (UNREADABLE — using defaults)':
+        'Konfiguration: {source} (NICHT LESBAR — Standardwerte aktiv)',
+    'config: defaults':
+        'Konfiguration: Standardwerte',
+    '({n} ignored setting{s} — see findings)':
+        '({n} ignorierte Einstellung(en) — siehe Befunde)',
+    'rules loaded: allowed_outbound {o} · allowed_forced_commands {f}':
+        'geladene Regeln: allowed_outbound {o} · allowed_forced_commands {f}',
+    'counts include {n} audit indicator{s} (see Host compromise indicators)':
+        'die Zahlen enthalten {n} audit-Indikator(en) (siehe Anzeichen einer Kompromittierung)',
+    'defensive posture report':
+        'Bericht zur Sicherheitslage',
+    'source':
+        'Quelle',
+    'This host':
+        'Dieser Host',
+    'Attacks on this host':
+        'Angriffe auf diesen Host',
+    'Signs of intrusion':
+        'Anzeichen eines Eindringens',
+    'Summary':
+        'Zusammenfassung',
+    '{n} critical/high finding{s} to act on':
+        '{n} kritische/hohe Befund(e) erfordern Handeln',
+    'actively-exploited CVEs (CISA KEV) that apply to this host: {n}':
+        'aktiv ausgenutzte CVEs (CISA KEV), die diesen Host betreffen: {n}',
+    '; ':
+        '; ',
+    '.':
+        '.',
+    'No critical or high findings, and no actively-exploited CVE applies to this host.':
+        'Keine kritischen oder hohen Befunde, und keine aktiv ausgenutzte CVE betrifft diesen '
+        'Host.',
+    'to act on (critical/high): <b>{n}</b>':
+        'Handlungsbedarf (kritisch/hoch): <b>{n}</b>',
+    'critical':
+        'kritisch',
+    'high':
+        'hoch',
+    'medium':
+        'mittel',
+    'low':
+        'niedrig',
+    'info':
+        'Info',
+    'security_update':
+        'Sicherheitsupdate',
+    'minor_upgrade':
+        'kleines Update',
+    'config':
+        'Konfiguration',
+    'vulnerability':
+        'Schwachstelle',
+    'Findings':
+        'Befunde',
+    'Sev':
+        'Stufe',
+    'Service':
+        'Dienst',
+    'Kind':
+        'Art',
+    'Title':
+        'Inhalt',
+    '{n} apt row{s} not repeated: the same package update is listed under its service (counted '
+    'once)':
+        '{n} apt-Zeile(n) nicht wiederholt: dasselbe Paket-Update steht beim zugehörigen '
+        'Dienst (einmal gezählt)',
+    'No package or config findings (audit indicators are listed below).':
+        'Keine Paket- oder Konfigurationsbefunde (audit-Indikatoren stehen unten).',
+    'No findings.':
+        'Keine Befunde.',
+    'still old: {items}':
+        'noch alt: {items}',
+    '+{n} more':
+        '+{n} weitere',
+    '{n} other {src} package{s} already at {version}':
+        '{n} weitere(s) Paket(e) aus {src} bereits auf {version}',
+    '{n} other {src} package{s} already upgraded':
+        '{n} weitere(s) Paket(e) aus {src} bereits aktualisiert',
+    '{n} other package{s} already at {version}':
+        '{n} weitere(s) Paket(e) bereits auf {version}',
+    '{n} other package{s} already upgraded':
+        '{n} weitere(s) Paket(e) bereits aktualisiert',
+    'advisories':
+        'Sicherheitshinweise',
+    'Actively-exploited (CISA KEV) relevant to this host':
+        'Aktiv ausgenutzt (CISA KEV) und für diesen Host relevant',
+    'Catalog: {size} CVEs · matches: <b>{matches}</b> · ransomware-linked: <b>{ransomware}</b>':
+        'Katalog: {size} CVEs · Treffer: <b>{matches}</b> · mit Ransomware verbunden: '
+        '<b>{ransomware}</b>',
+    ' · <b>{n}</b> applicable here':
+        ' · <b>{n}</b> betreffen diesen Host',
+    ' · {n} already fixed':
+        ' · {n} bereits behoben',
+    ' · {n} n/a by host config':
+        ' · {n} nicht betroffen (Konfiguration)',
+    ' · {n} n/a for this release':
+        ' · {n} nicht betroffen (Release)',
+    " · <b style='color:#b8860b'>{n}</b> not checked":
+        " · <b style='color:#b8860b'>{n}</b> nicht geprüft",
+    "<br><b style='color:#b8860b'>CVE cache not writable ({dir})</b> — run as root or set "
+    "XDG_CACHE_HOME; 'not checked' CVEs will not resolve":
+        "<br><b style='color:#b8860b'>CVE-Cache nicht beschreibbar ({dir})</b> — als root "
+        'ausführen oder XDG_CACHE_HOME setzen; nicht geprüfte CVEs werden sonst nicht aufgelöst',
+    '· (cached snapshot)':
+        '· (zwischengespeicherter Stand)',
+    'Name-matched against software on this host, then cross-checked against installed versions '
+    'via Ubuntu security data: <b>applicable</b> = affected and not yet patched on this host, '
+    '<b>fixed</b> = already at/after the fixed version, <b>possible</b> = looked up, but no '
+    'installed package for this release to judge (treat as name-level only), <b>unchecked</b> '
+    '= the lookup did not complete this run (network or time budget) — re-run to resolve, '
+    '<b>n/a (config)</b> = exploitable only under a configuration this host does not have '
+    "(reason shown), <b>n/a (release)</b> = Ubuntu's data shows it cannot affect this release, "
+    'e.g. fixed upstream before this kernel series (reason shown; listed separately below).':
+        'Über den Namen mit der Software dieses Hosts abgeglichen und dann anhand der '
+        'Ubuntu-Sicherheitsdaten mit den installierten Versionen geprüft: <b>betroffen</b> = '
+        'verwundbar und auf diesem Host noch nicht gepatcht, <b>behoben</b> = bereits auf oder '
+        'nach der korrigierten Version, <b>möglich</b> = nachgeschlagen, aber kein '
+        'installiertes Paket dieses Release zum Beurteilen (nur als Namenstreffer werten), '
+        '<b>nicht geprüft</b> = die Abfrage wurde in diesem Lauf nicht fertig (Netzwerk oder '
+        'Zeitbudget) — erneut ausführen, <b>n. z. (Konfiguration)</b> = nur mit einer '
+        'Konfiguration ausnutzbar, die dieser Host nicht hat (Grund angegeben), <b>n. z. '
+        '(Release)</b> = laut Ubuntu-Daten betrifft es dieses Release nicht, z. B. schon vor '
+        'dieser Kernel-Serie upstream behoben (Grund angegeben; unten getrennt aufgeführt).',
+    'Matched by product name against software detected on this host. This flags '
+    '<em>possible</em> exposure — confirm version-level applicability for each CVE before '
+    'acting.':
+        'Über den Produktnamen mit der auf diesem Host erkannten Software abgeglichen. Das '
+        'zeigt eine <em>mögliche</em> Gefährdung — vor dem Handeln für jede CVE die Version '
+        'prüfen.',
+    'CVE':
+        'CVE',
+    'Status':
+        'Status',
+    'Vendor/Product':
+        'Hersteller/Produkt',
+    'Name':
+        'Name',
+    'Added':
+        'Hinzugefügt',
+    'No matches.':
+        'Keine Treffer.',
+    '{n} n/a for this release (Ubuntu data)':
+        '{n} nicht betroffen für dieses Release (Ubuntu-Daten)',
+    'applicable':
+        'betroffen',
+    'fixed':
+        'behoben',
+    'possible':
+        'möglich',
+    'unchecked':
+        'nicht geprüft',
+    'n/a (config)':
+        'n. z. (Konfiguration)',
+    'n/a (release)':
+        'n. z. (Release)',
+    'n/a on this host':
+        'auf diesem Host nicht zutreffend',
+    'why':
+        'Grund',
+    'Attack sources':
+        'Angriffsquellen',
+    "firewall drops <span style='font-size:12px'>({window})</span>: evidence blocklist "
+    '<b>{evidence}</b> packets{evidence_size} · operator CIDR blocks <b>{cidr}</b> '
+    'packets{cidr_size} · total <b>{total}</b> packets':
+        "Firewall verwirft <span style='font-size:12px'>({window})</span>: Beweis-Sperrliste "
+        '<b>{evidence}</b> Pakete{evidence_size} · CIDR-Sperren des Betreibers <b>{cidr}</b> '
+        'Pakete{cidr_size} · insgesamt <b>{total}</b> Pakete',
+    '({n} entry)':
+        '({n} Eintrag)',
+    '({n} entries)':
+        '({n} Einträge)',
+    'since last ruleset load':
+        'seit dem letzten Laden des Regelsatzes',
+    'since {start} UTC':
+        'seit {start} UTC',
+    '{label}, {span}':
+        '{label}, {span}',
+    '{n} h':
+        '{n} Std.',
+    '{n} days':
+        '{n} Tage',
+    '<b>⚠ kevward firewall not loaded</b> — the blocklist is in use on this host but table '
+    '<code>inet kevward</code> is absent, so no IPs are being blocked. Run <code>sudo kevward '
+    'firewall apply --yes</code> (after a reinstall: <code>sudo kevward setup '
+    '--restore</code>).':
+        '<b>⚠ kevward-Firewall nicht geladen</b> — auf diesem Host wird die Sperrliste '
+        'verwendet, aber die Tabelle <code>inet kevward</code> fehlt, daher wird keine IP '
+        'gesperrt. <code>sudo kevward firewall apply --yes</code> ausführen (nach einer '
+        'Neuinstallation: <code>sudo kevward setup --restore</code>).',
+    'firewall drops: <b>not loaded</b>':
+        'Firewall verwirft: <b>nicht geladen</b>',
+    'fail2ban bans — currently banned: <span class="kpi">{live}</span> · unique offenders '
+    'seen: <b>{unique}</b>':
+        'fail2ban-Sperren — aktuell gesperrt: <span class="kpi">{live}</span> · bisherige '
+        'Angreifer: <b>{unique}</b>',
+    'No fail2ban history found.':
+        'Keine fail2ban-Historie gefunden.',
+    'sshd auth failures — sources: <b>{sources}</b> · attempts: <b>{attempts}</b>':
+        'sshd-Anmeldefehler — Quellen: <b>{sources}</b> · Versuche: <b>{attempts}</b>',
+    'No sshd auth failures found.':
+        'Keine sshd-Anmeldefehler gefunden.',
+    '(all rotated auth logs, {span})':
+        '(alle rotierten Auth-Logs, {span})',
+    'last 24h: <b>{n24}</b> attempts from <b>{s24}</b> sources{vs} · last 7d: <b>{n7}</b>':
+        'letzte 24 Std.: <b>{n24}</b> Versuche von <b>{s24}</b> Quellen{vs} · letzte 7 Tage: '
+        '<b>{n7}</b>',
+    'Host compromise indicators (audit)':
+        'Anzeichen einer Kompromittierung (audit)',
+    'Read-only scan for a post-intrusion\n    foothold — reverse SSH / tunnels, reverse-shell '
+    'or bind-backdoor sockets, and\n    persistence (ld.so.preload, cron, systemd units, rc, '
+    'authorized_keys). These\n    flag <em>possible</em> indicators to review, not confirmed '
+    'compromise; run as\n    root for full visibility.':
+        'Schreibgeschützte Suche nach einem Brückenkopf nach einem Eindringen — Reverse-SSH / '
+        'Tunnel, Reverse-Shell- oder Bind-Backdoor-Sockets und Persistenz (ld.so.preload, '
+        'cron, systemd-Units, rc, authorized_keys). Angezeigt werden <em>mögliche</em> '
+        'Indikatoren zur Prüfung, keine bestätigte Kompromittierung; für volle Sicht als root '
+        'ausführen.',
+    'Indicator':
+        'Indikator',
+    'Detail':
+        'Detail',
+    'No compromise indicators found.':
+        'Keine Anzeichen einer Kompromittierung gefunden.',
+    '{line} — matched <code>[audit] allowed_outbound</code>':
+        '{line} — passt zu <code>[audit] allowed_outbound</code>',
+    '{line} — configured in <code>[audit] allowed_outbound</code>':
+        '{line} — in <code>[audit] allowed_outbound</code> eingetragen',
+    '{line} — matched <code>[audit] allowed_forced_commands</code>':
+        '{line} — passt zu <code>[audit] allowed_forced_commands</code>',
+    '{line} — configured in <code>[audit] allowed_forced_commands</code>':
+        '{line} — in <code>[audit] allowed_forced_commands</code> eingetragen (kein Treffer)',
+}
+
+CATALOGS: dict[str, dict[str, str]] = {"ja": JA, "de": DE}
 
 # Extra CSS font fallback per language (system fonts only; nothing fetched).
 FONT_FALLBACK = {

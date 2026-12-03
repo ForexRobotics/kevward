@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **report: German (`de`) and the report in every language for consoles.**
+  `[report] lang = "de"` / `kevward report --lang de` renders the report's
+  frame in German (machine-assisted; corrections from native speakers are
+  welcome). Every report run now also writes `report.en.html`,
+  `report.ja.html` and `report.de.html` next to `report.html`; ssh-gate
+  `report.get` takes `lang` to return one of them, and `gate.capabilities`
+  lists `report_langs`, so a console can show the report in its own language.
+  JSON stays language-neutral. Finding titles written by plugins stay English.
+
 ## 0.26.0
 
 The report now says what changed since the previous one: findings from checks
