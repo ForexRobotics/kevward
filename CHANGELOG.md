@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **report: what changed since the previous report (#325).** Each finding is
+  compared with the previous `report.json` and labelled in the HTML (English
+  and Japanese) and in the JSON (`change`, `previous_severity`,
+  `previous_kind`, `summary.changes`): **new check** when the plugin did not
+  run last time and kevward was upgraded (the host did not change, kevward
+  just started looking), **new** when the check ran but the finding was not
+  there, **escalated** when it is more severe or a pending update became a
+  security update. The header counts new checks, new, escalated and resolved
+  findings. A missing or broken previous report only means no labels.
+
 - **report: Apache ActiveMQ (#309).** An apt `activemq` plugin: pending
   security / minor updates, KEV term `activemq`.
 

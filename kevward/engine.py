@@ -55,6 +55,8 @@ class RunResult:
     config_warnings: list[str] = field(default_factory=list)
     # How many rules the audit exceptions loaded (#186): {"allowed_outbound": n, ...}.
     audit_rules: dict[str, int] = field(default_factory=dict)
+    # Findings compared with the previous report (#325); None = no comparison.
+    changes: dict | None = None
 
     @property
     def reboot_required(self) -> bool:

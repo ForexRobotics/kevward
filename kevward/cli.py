@@ -501,6 +501,10 @@ def _cmd_report(args) -> Path:
                                                      findings=surge))
     except Exception:
         pass  # a comparison must never break a report
+    # What changed since the previous report (#325): new checks, new findings,
+    # escalations. Read before report.json is replaced; never fails the run.
+    from .reporting.changes import apply_changes
+    apply_changes(result, out.with_suffix(".json"))
     out.parent.mkdir(parents=True, exist_ok=True)
     lang = getattr(args, "lang", None) or cfg.report.lang
     # temp file + rename (#240): a report run stopped by `systemctl restart`

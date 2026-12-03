@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Forex Robotics Co., Ltd.
+
+"""What changed since the previous report (#325).
+
+Each finding of this run is compared with the previous ``report.json`` (read
+before it is replaced) and labelled:
+
+* ``new_check``: the previous report did not run the plugin this finding comes
+  from at all, and kevward's version changed: kevward just learned to look.
+* ``new``: the check ran last time, but this finding was not there: the host
+  changed (or a check's wording changed).
+* ``escalated``: the same finding is more severe now, or a pending package
+  update became a security update (``minor_upgrade`` → ``security_update``).
+
+Unchanged findings, and every finding when there is no usable previous report,
+get no label. Checks added inside an existing service (e.g. a new ``audit``
+check) are labelled ``new`` until checks carry their own "since" version
+(#327).
+
+Identity: a pending package update is the same finding while it concerns the
+same source package (or package set) of the same service, whatever its kind
+or severity. Anything else is the same finding when service, kind and title
+match, with digits ignored (counts and versions in titles change daily).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+NEW_CHECK, NEW, ESCALATED = "new_check", "new", "escalated"
+_PKG_KINDS = ("security_update", "minor_upgrade")
+_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+_DIGITS = re.compile(r"\d+")
+
+
+def _val(x) -> str:
+    return x if isinstance(x, str) else getattr(x, "value", str(x))
+
+
+def _get(f, key: str, default=None):
+    return f.get(key, default) if isinstance(f, dict) else getattr(f, key, default)
+
+
+def finding_key(f) -> tuple:
+    """Identity of a finding (a Finding or its dict). Pure."""
+    service, kind = _get(f, "service") or "", _val(_get(f, "kind") or "")
+    if kind in _PKG_KINDS:
+        pkgs = _get(f, "packages") or []
+        ref = _get(f, "ref")
+        what = _get(f, "source_package") or ",".join(sorted(pkgs) or ([ref] if ref else []))
+        if what:
+            return ("pkg", service, what)
+    title = _DIGITS.sub("#", (_get(f, "title") or "").strip().lower())
+    return ("f", service, kind, title)
+
+
+def load_previous(path: Path) -> dict | None:
+    """The previous report.json, or None when absent or unusable."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("services"), list):
+        return None
+    return data
+
+
+def _prev_findings(prev: dict, with_audit: bool = True) -> list[dict]:
+    out = []
+    for s in prev.get("services") or []:
+        if isinstance(s, dict):
+            out += [f for f in (s.get("findings") or []) if isinstance(f, dict)]
+    if with_audit:
+        out += [f for f in (prev.get("audit") or []) if isinstance(f, dict)]
+    return out
+
+
+def _escalated(prev: dict, f) -> bool:
+    pk, ck = _val(prev.get("kind") or ""), _val(_get(f, "kind") or "")
+    if pk == "minor_upgrade" and ck == "security_update":
+        return True
+    return _RANK.get(_val(_get(f, "severity") or ""), 0) > _RANK.get(
+        _val(prev.get("severity") or ""), 0)
+
+
+def diff_findings(prev: dict | None, current: list, *, plugins: set[str],
+                  version: str, audit_ran_before: bool | None = None,
+                  audit_now: bool = True) -> dict | None:
+    """Label ``current`` findings (Finding objects, changed in place: ``change``,
+    ``previous_severity``, ``previous_kind``) against the previous report.
+
+    ``plugins`` are the names of the service plugins of this kevward; only their
+    findings can be ``new_check`` (findings the engine adds under other names,
+    e.g. ``firewall``, are ``new``). Returns the summary for ``summary.changes``,
+    or None when there is nothing to compare with. ``audit_now=False`` (no
+    ``--audit`` this time): the previous audit findings are not "resolved"."""
+    if not prev:
+        return None
+    prev_version = str(prev.get("kevward_version") or "")
+    ran_before = {s.get("service") for s in prev.get("services") or [] if isinstance(s, dict)}
+    if audit_ran_before is None:
+        audit_ran_before = prev.get("audit") is not None
+    before = {}
+    for pf in _prev_findings(prev, with_audit=audit_now):
+        before.setdefault(finding_key(pf), pf)
+    counts = {NEW_CHECK: 0, NEW: 0, ESCALATED: 0}
+    seen = set()
+    for f in current:
+        key = finding_key(f)
+        seen.add(key)
+        service = _get(f, "service") or ""
+        label = None
+        pf = before.get(key)
+        if pf is not None:
+            if _escalated(pf, f):
+                label = ESCALATED
+                f.previous_severity = _val(pf.get("severity") or "") or None
+                f.previous_kind = _val(pf.get("kind") or "") or None
+        elif service == "audit" and not audit_ran_before:
+            label = None                      # audit did not run last time
+        elif service in plugins and service not in ran_before and prev_version != version:
+            label = NEW_CHECK
+        else:
+            label = NEW
+        f.change = label
+        if label:
+            counts[label] += 1
+    resolved = sum(1 for k in before if k not in seen)
+    return {"previous_generated_at": prev.get("generated_at"),
+            "previous_kevward_version": prev_version or None,
+            **counts, "resolved": resolved}
+
+
+def apply_changes(result, prev_path: Path) -> dict | None:
+    """Label this run's findings against ``prev_path`` and keep the summary on
+    the result (``result.changes``). Never raises."""
+    from .. import __version__
+    from ..plugin import discover
+
+    try:
+        prev = load_previous(prev_path)
+        findings = [f for s in result.services for f in s.findings] + list(result.audit or [])
+        summary = diff_findings(prev, findings, plugins=set(discover()),
+                                version=__version__, audit_now=result.audit is not None)
+    except Exception:  # noqa: BLE001 - a comparison must never break a report
+        summary = None
+    result.changes = summary
+    return summary

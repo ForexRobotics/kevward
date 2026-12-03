@@ -19,6 +19,8 @@ do not know.
 | `current_version`, `fixed_version`, `cve`, `ref`, `url`, `origin` | string or null | |
 | `reboot_required` | bool | |
 | `packages` | list of string | |
+| `change` | `new_check` / `new` / `escalated` or null | `report` only (#325): since the previous report.json. `new_check`: that plugin did not run last time and kevward's version changed; `new`: the check ran but this finding was not there; `escalated`: higher severity, or `minor_upgrade` → `security_update`. Null when unchanged or with no previous report |
+| `previous_severity`, `previous_kind` | string or null | set when `change` is `escalated` |
 
 Other keys of a finding (apt details) may be present.
 
@@ -49,7 +51,8 @@ RunResult above, plus:
 
 | key | type | null? |
 |---|---|---|
-| `summary` | object: `counts`, `act_now`, `apt_rows_deduplicated`, `audit_indicators`, `kev`, `attack` | no |
+| `summary` | object: `counts`, `act_now`, `apt_rows_deduplicated`, `audit_indicators`, `kev`, `attack`, `changes` | no |
+| `summary.changes` | {`previous_generated_at`, `previous_kevward_version`, `new_check`, `new`, `escalated`, `resolved`} (#325) | yes (no usable previous report) |
 | `last_apply` | {`job_id`, `finished`, `state`, `installed_count`} | yes |
 | `apply_refused` | {`time`, `source` (`cli` / `systemd` / `job`), `reason`}: an apply refused under truthgate's enforce mode | yes |
 

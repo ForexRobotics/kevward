@@ -81,6 +81,11 @@ class Finding:
     source_package: str | None = None
     package_versions: dict[str, str] = field(default_factory=dict)
     updated_packages: list[str] = field(default_factory=list)
+    # Since the previous report (#325): "new_check" | "new" | "escalated" | None,
+    # and for "escalated" what it was before.
+    change: str | None = None
+    previous_severity: str | None = None
+    previous_kind: str | None = None
 
     @property
     def refs(self) -> list[str]:
