@@ -38,6 +38,13 @@ JA: dict[str, str] = {
         "apt リスト: <b>{when} UTC（{hours} 時間前）</b>",
     "apt lists: {when} UTC ({hours} h ago)": "apt リスト: {when} UTC（{hours} 時間前）",
     "(previous report: {before}, {change})": "（前回のレポート: {before}、{change}）",
+    "new check ({version})": "新しいチェック（{version}）",
+    "new": "新規",
+    "escalated: {was} → {now}": "格上げ：{was} → {now}",
+    "since the previous report ({version}): {new_check} new check(s) · "
+    "{new} new · {escalated} escalated · {resolved} resolved":
+        "前回のレポート（{version}）から: 新しいチェック {new_check} 件 · 新規 {new} 件 · "
+        "格上げ {escalated} 件 · 解消 {resolved} 件",
     "none": "なし",
     "unknown": "不明",
     "config: {source}": "設定: {source}",

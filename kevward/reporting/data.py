@@ -100,6 +100,9 @@ def summarize(result: RunResult) -> dict:
         "audit_indicators": None if result.audit is None else len(result.audit),
         "kev": _kev(att.get("trends") or {}),
         "attack": _attack(att),
+        # Since the previous report (#325): counts of new_check / new /
+        # escalated / resolved; None when there was no previous report.
+        "changes": getattr(result, "changes", None),
     }
 
 

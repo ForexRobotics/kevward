@@ -158,6 +158,40 @@ def _finding_extra(f, t: Translator = _EN) -> str:
     return "<br><span class='muted'>" + " · ".join(bits) + "</span>"
 
 
+def _change_badge(f, t: Translator = _EN) -> str:
+    """What changed since the previous report (#325), after the title."""
+    change = getattr(f, "change", None)
+    if change == "new_check":
+        text = t("new check ({version})", version=_esc(_KW_VERSION))
+    elif change == "new":
+        text = t("new")
+    elif change == "escalated":
+        was = getattr(f, "previous_kind", None)
+        now = f.kind if isinstance(f.kind, str) else f.kind.value
+        if was and was != now:
+            text = t("escalated: {was} → {now}", was=_esc(t(was)), now=_esc(t(now)))
+        else:
+            sev = f.severity if isinstance(f.severity, str) else f.severity.value
+            text = t("escalated: {was} → {now}",
+                     was=_esc(t(getattr(f, "previous_severity", None) or "")),
+                     now=_esc(t(sev)))
+    else:
+        return ""
+    return f" <span class='chg chg-{_esc(change)}' data-change='{_esc(change)}'>{text}</span>"
+
+
+def _changes_line(result, t: Translator = _EN) -> str:
+    """Header line: counts since the previous report (#325)."""
+    ch = getattr(result, "changes", None)
+    if not ch:
+        return ""
+    return t("since the previous report ({version}): {new_check} new check(s) · "
+             "{new} new · {escalated} escalated · {resolved} resolved",
+             version=_esc(ch.get("previous_kevward_version") or "?"),
+             new_check=ch.get("new_check", 0), new=ch.get("new", 0),
+             escalated=ch.get("escalated", 0), resolved=ch.get("resolved", 0))
+
+
 _PKG_KINDS = ("security_update", "minor_upgrade")
 
 
@@ -316,7 +350,7 @@ def render(result: RunResult, lang: str | None = None) -> str:
                 f"<td><span class='pill' style='background:{_SEV_COLOR.get(sev,'#777')}'>"
                 f"{_esc(t(sev))}</span></td><td>{_esc(f.service)}</td>"
                 f"<td class='kind' title='{_esc(kind)}'>{_esc(t(kind))}</td>"
-                f"<td>{_esc(f.title)}{_finding_extra(f, t)}</td>"
+                f"<td>{_esc(f.title)}{_change_badge(f, t)}{_finding_extra(f, t)}</td>"
                 f"<td class='cve'>{_esc(f.cve or '')}</td></tr>"
             )
 
@@ -327,7 +361,7 @@ def render(result: RunResult, lang: str | None = None) -> str:
         audit_rows += (
             f"<tr data-severity='{_esc(sev)}' data-kind='audit'>"
             f"<td><span class='pill' style='background:{_SEV_COLOR.get(sev,'#777')}'>"
-            f"{_esc(t(sev))}</span></td><td>{_esc(f.title)}</td>"
+            f"{_esc(t(sev))}</span></td><td>{_esc(f.title)}{_change_badge(f, t)}</td>"
             f"<td class='muted'>{_esc(f.detail)}</td></tr>"
         )
     audit_block = ""
@@ -666,6 +700,10 @@ def render(result: RunResult, lang: str | None = None) -> str:
   th,td {{ text-align:left; padding:7px 8px; border-bottom:1px solid var(--line);
     vertical-align:top; }}
   th {{ color:var(--muted); font-weight:600; white-space:nowrap; }}
+  .chg {{ border:1px solid var(--muted); border-radius:6px; padding:0 6px;
+    font-size:11.5px; white-space:nowrap; color:var(--muted); }}
+  .chg-new_check {{ border-color:var(--own); color:var(--own); }}
+  .chg-new, .chg-escalated {{ border-color:var(--bad); color:var(--bad); }}
   .pill {{ color:#fff; border-radius:6px; padding:1px 8px; font-size:12px;
     white-space:nowrap; }}
   .kind {{ white-space:nowrap; }}
@@ -686,7 +724,8 @@ def render(result: RunResult, lang: str | None = None) -> str:
     <div><h1>{t("kevward report — {host}", host=_esc(result.host))}</h1>
     <p class="muted">{t("{os} · generated {generated}", os=_esc(result.os), generated=generated)}</p>
     <p class="muted">{t("reboot required: <b>{reboot}</b> · {sched}", reboot=reboot, sched=sched_cell)}</p>
-    <p class="muted">{t("kevward {version} · {config}", version=_KW_VERSION, config=config_cell)}</p></div>
+    <p class="muted">{t("kevward {version} · {config}", version=_KW_VERSION, config=config_cell)}</p>
+    {f'<p class="muted">{_changes_line(result, t)}</p>' if _changes_line(result, t) else ''}</div>
   </header>
   <div class="chips">{kpi_chip}{chip('critical')}{chip('high')}{chip('medium')}{chip('low')}{chip('info')}</div>
   {audit_note}
