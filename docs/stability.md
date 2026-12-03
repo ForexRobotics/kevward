@@ -39,6 +39,6 @@ ssh-gate protocol.
 | 2 | refused before doing anything: invalid config for a command with side effects, policy forbids it, bad arguments, not root; ssh-gate: the response has `ok: false` |
 | 3 | `apply --expect-plan`: the plan changed, nothing was installed |
 | 4 | `apply --job`: another apply or self.update holds the lock |
-| 5 | `apply`: refused because truthgate enforces and no maintenance window is open (#247) |
+| 5 | `apply`: refused because truthgate is in lockdown (`lockdown`, formerly `enforce`) and no maintenance window is open (#247) |
 
 `argparse` usage errors also exit 2.

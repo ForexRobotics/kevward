@@ -47,6 +47,8 @@ def status(mode, maintenance=None):
     (tg(status("audit")), False),
     (tg(status("enforce", {"kind": "apply", "until": "x"})), False),
     (tg(status("enforce")), True),
+    (tg(status("lockdown")), True),                  # #330: the new name
+    (tg(status("lockdown", {"kind": "apply", "until": "x"})), False),
     (tg(status("enforce", {"kind": "self_update"})), True),
     (tg(timed_out=True), True),                      # present but unreadable
     (tg(b"junk\n"), True),
@@ -159,6 +161,12 @@ def test_enforce_findings():
     assert [x.severity for x in f] == [Severity.MEDIUM, Severity.MEDIUM]
     assert "two automatic updaters" in f[0].title and "kevward-apply.timer" in f[1].title
     assert up.enforce_findings({"mode": "audit"}, {"active": True}, True) == []
+    assert len(up.enforce_findings({"mode": "lockdown"}, {"active": True}, True)) == 2
+
+
+def test_is_lockdown():
+    assert up.is_lockdown("lockdown") and up.is_lockdown("enforce")
+    assert not any(up.is_lockdown(m) for m in ("audit", "learn", "off", None, ""))
 
 
 LOG = """\

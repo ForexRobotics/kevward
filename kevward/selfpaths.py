@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Forex Robotics Co., Ltd.
 
 """``gate.selfpaths`` (#222): every path the console's way into this host
-runs, so an execution allow-list (truthgate enforce mode) can keep it open:
+runs, so an execution allow-list (truthgate lockdown mode) can keep it open:
 sshd → login shell → launcher → python → sudo → kevward → the programs
 kevward runs. Read-only."""
 

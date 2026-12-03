@@ -556,7 +556,7 @@ def run_job(cfg: Config, *, expect: str | None, job_id: str | None,
             return finish("failed", EXIT_PLAN_CHANGED, result={"plan_hash": plan["plan_hash"]},
                           error=f"the plan changed (expected {expect[:12]}…, "
                                 f"now {plan['plan_hash'][:12]}…); nothing was installed")
-        # #247 / #300: under truthgate's enforce mode, open (or use) an apply
+        # #247 / #300: in truthgate's lockdown mode, open (or use) an apply
         # window bound to this job's unit before anything is installed.
         win = (window or _window)(cfg, plan) if plan.get("items") else _NoWindow()
         why = win.acquire()

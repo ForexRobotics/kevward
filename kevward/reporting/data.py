@@ -119,7 +119,7 @@ def report_data(result: RunResult, jobs_dir: Path | None = None) -> dict:
             # The latest console apply (#240): the report reflects it when
             # generated_at is later than last_apply.finished.
             "last_apply": last_apply(jobs_dir or JOBS_DIR),
-            # An apply refused under truthgate's enforce mode (#247).
+            # An apply refused under truthgate's lockdown mode (#247).
             "apply_refused": _last_refusal(),
             "summary": summarize(result)}
 
