@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.26.0
+
+The report now says what changed since the previous one: findings from checks
+that came with an upgrade are marked **new check**, so they are not mistaken
+for changes on the host. Also two contributed plugins and experimental Debian
+12 / 13 support.
 
 - **report: what changed since the previous report (#325).** Each finding is
   compared with the previous `report.json` and labelled in the HTML (English
