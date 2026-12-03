@@ -178,6 +178,14 @@ def _applicability(
     Fail-soft: an empty dict means the layer did not run at all."""
     from . import usn
 
+    note = usn.per_cve_note()
+    if note is not None:
+        labels = {e.cve: "unchecked" for e in hits}
+        if reasons is not None:
+            for e in hits:
+                reasons[e.cve] = note
+        return labels
+
     codename = usn.host_codename()
     installed = usn.installed_source_versions() if codename else {}
     if not (codename and installed):

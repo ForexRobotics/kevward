@@ -144,14 +144,19 @@ def version_lt(installed: str, fixed: str) -> bool:
 # Host facts
 # --------------------------------------------------------------------------- #
 def host_codename() -> str:
-    """Ubuntu/Debian release codename (e.g. ``jammy``), or '' if undetermined."""
-    try:
-        for line in Path("/etc/os-release").read_text().splitlines():
-            if line.startswith("VERSION_CODENAME="):
-                return line.split("=", 1)[1].strip().strip('"').lower()
-    except OSError:
-        pass
-    return ""
+    """Ubuntu/Debian release codename (e.g. ``jammy``, ``bookworm``), or '' if undetermined."""
+    from ..util import os_release
+
+    return os_release().get("VERSION_CODENAME", "").lower()
+
+
+def per_cve_note() -> str | None:
+    """Plain-text note when per-CVE version lookup is unavailable on this OS."""
+    from ..util import is_debian
+
+    if is_debian():
+        return "per-CVE data is not available on Debian yet"
+    return None
 
 
 def installed_source_versions() -> dict[str, str]:
@@ -265,6 +270,11 @@ def cached_cve(cve: str) -> dict | None:
 
 # Cached in place of a CVE JSON when ubuntu.com answers 404.
 NOT_TRACKED = {"not_tracked_by_ubuntu": True, "packages": []}
+NOT_AVAILABLE_DEBIAN = {
+    "not_available_on_debian": True,
+    "reason": "per-CVE data is not available on Debian yet",
+    "packages": [],
+}
 
 
 def _write_cache(cp: Path, data: dict) -> None:
@@ -280,6 +290,10 @@ def _write_cache(cp: Path, data: dict) -> None:
 def fetch_cve(cve: str, timeout: float = 8) -> dict | None:
     """Return Ubuntu's security JSON for ``cve``, or None. Uses a fresh cache
     entry when present; on a network error falls back to a stale one."""
+    from ..util import is_debian
+
+    if is_debian():
+        return dict(NOT_AVAILABLE_DEBIAN)
     cve = cve.strip().upper()
     if not cve.startswith("CVE-"):
         return None
@@ -421,7 +435,11 @@ def release_na_reason(
     Anything else stays ``possible``. Never consulted for a CVE that version
     data already labels ``applicable`` or ``fixed``. Pure (no I/O).
     """
-    if not data or not codename:
+    if not data or not codename or data.get("not_available_on_debian"):
+        return None
+    from ..util import is_debian
+
+    if is_debian():
         return None
     known = UPSTREAM_FIXED.get((cve or data.get("id") or "").upper())
     for p in data.get("packages") or []:

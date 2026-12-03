@@ -159,11 +159,13 @@ def load(only: Iterable[str] | None = None) -> list[ServicePlugin]:
 def detected_kev_terms(only: Iterable[str] | None = None) -> list[str]:
     """Threat-intel search terms for software actually present on this host.
 
-    Always includes the OS itself ("linux"/"ubuntu"); adds each detected
-    plugin's ``kev_terms``. Used to scope KEV/trend matching to what the host
-    really runs. ``detect()`` is cheap, so calling this is inexpensive.
+    Always includes the OS itself ("linux" + "ubuntu" or "debian"); adds each
+    detected plugin's ``kev_terms``. Used to scope KEV/trend matching to what
+    the host really runs. ``detect()`` is cheap, so calling this is inexpensive.
     """
-    terms: set[str] = {"linux", "ubuntu"}
+    from .util import is_debian
+
+    terms: set[str] = {"linux", "debian" if is_debian() else "ubuntu"}
     for p in load(only):
         try:
             if p.detect():
