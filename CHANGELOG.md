@@ -5,6 +5,17 @@
 - **report: Apache ActiveMQ (#309).** An apt `activemq` plugin: pending
   security / minor updates, KEV term `activemq`.
 
+- **report: Grafana (#310).** An apt `grafana` plugin (Grafana's own apt
+  repository, so its updates are minor unless listed in
+  `[apt] security_origins`), KEV term `grafana`.
+
+- **Debian 12 / 13, experimental (#315).** kevward reads `/etc/os-release`. On
+  Debian, package links go to the Debian Security Tracker, the OS KEV term is
+  `debian`, Ubuntu Pro / Livepatch checks are skipped, and the per-CVE lookup
+  (Ubuntu's data) says it is not available on Debian instead of guessing.
+  Ubuntu output is unchanged. Checked by hand on Debian 12 and 13 VMs; marked
+  experimental until CI runs on Debian (#316).
+
 ## 0.25.0
 
 Contributed by outside developers (thank you): new report plugins for
