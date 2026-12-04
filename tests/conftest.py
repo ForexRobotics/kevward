@@ -3,7 +3,7 @@
 
 import pytest
 
-from kevward import engine
+from kevward import engine, firewall_watch
 from kevward.plugins import _apt
 
 
@@ -27,3 +27,5 @@ def _no_host_state(request, monkeypatch):
     changed results (#294). Tests of those findings call their functions."""
     if "host_state" not in request.keywords:
         monkeypatch.setattr(engine, "kevward_findings", lambda cfg, do_apply: ([], []))
+        # nor look up this machine's kernel against Ubuntu's CVE data (#334)
+        monkeypatch.setattr(firewall_watch, "host_findings", lambda: [])

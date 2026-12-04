@@ -501,6 +501,9 @@ def _cmd_report(args) -> Path:
         from .model import ServiceReport as _SR
 
         fwf = firewall_missing_findings((result.attackers or {}).get("firewall_state") or {})
+        # kernel CVEs with no fix yet that undermine the firewall (#334)
+        from .firewall_watch import host_findings as _fw_watch
+        fwf += _fw_watch()
         if fwf:
             result.services.append(_SR(service="firewall", present=True, findings=fwf))
     except Exception:

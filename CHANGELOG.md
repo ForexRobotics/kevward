@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **report: kernel CVEs that undermine the firewall, before a fix exists
+  (#334).** kevward only matched CVEs in CISA KEV, so a kernel bug that lets
+  traffic slip past nftables (CVE-2026-139281, netfilter conntrack IPv6
+  fragments: vulnerable on every Ubuntu release, no USN, not in KEV) showed
+  nothing. A small watch list (`kevward/firewall_watch.py`, a public source per
+  entry) is checked against Ubuntu's data for the running kernel: no fix for
+  this release yet → a firewall finding, INFO, or LOW when the CVE is
+  IPv6-related and the host has a global IPv6 address. Once a fixed kernel
+  exists, the normal security update takes over. Not on Debian (#317).
 - **report: fail2ban's sshd jail counters (#336).** "Currently banned: 0" for
   days looked like a broken fail2ban. The attack section now shows the jail's
   own counters and how spread the attempts are, e.g. "fail2ban sshd jail —
