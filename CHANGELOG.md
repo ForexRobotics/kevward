@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.28.0
+
+From the morning checks: a kernel bug that lets traffic past the firewall is
+shown before a fix exists, "0 banned" for days is explained by fail2ban's own
+counters, and an allowlisted program with no connection says whether it runs.
 
 - **report: kernel CVEs that undermine the firewall, before a fix exists
   (#334).** kevward only matched CVEs in CISA KEV, so a kernel bug that lets
