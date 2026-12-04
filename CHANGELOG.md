@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **report: kernel CVEs that undermine the firewall, before a fix exists
+  (#334).** kevward only matched CVEs in CISA KEV, so a kernel bug that lets
+  traffic slip past nftables (CVE-2026-139281, netfilter conntrack IPv6
+  fragments: vulnerable on every Ubuntu release, no USN, not in KEV) showed
+  nothing. A small watch list (`kevward/firewall_watch.py`, a public source per
+  entry) is checked against Ubuntu's data for the running kernel: no fix for
+  this release yet → a firewall finding, INFO, or LOW when the CVE is
+  IPv6-related and the host has a global IPv6 address. Once a fixed kernel
+  exists, the normal security update takes over. Not on Debian (#317).
+
 - **audit: is the allowlisted program running? (#335, #338)** When an
   `[audit] allowed_outbound` rule matched no connection, the report now says
   whether a process of that name runs: `allowed outbound: 0 (tor:9001 — tor
