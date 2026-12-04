@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.27.0
+
+The report in German, and in every language for consoles (FR Security Centre
+shows it in the console's own language); truthgate's mode renamed to
+`lockdown`, read under both names.
 
 - **truthgate's `lockdown` mode (#330).** truthgate renames its `enforce`
   mode to `lockdown` before its public release. kevward now treats both as
