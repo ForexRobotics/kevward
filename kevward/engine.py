@@ -34,6 +34,8 @@ class RunResult:
     audit: list[Finding] | None = None
     # [audit] allowed_outbound matches: rule -> connections silenced (#155).
     audit_allowed_outbound: dict[str, int] = field(default_factory=dict)
+    # rule with no connection -> is its program running (#335)
+    audit_allowed_running: dict[str, bool] = field(default_factory=dict)
     audit_allowed_forced: dict[str, int] = field(default_factory=dict)
     # multipass / LXD sockets the audit recognised as their own (#252).
     audit_recognised: dict[str, int] = field(default_factory=dict)
@@ -95,6 +97,7 @@ class RunResult:
             "attackers": self.attackers,
             "audit": None if self.audit is None else [f.to_dict() for f in self.audit],
             "audit_allowed_outbound": self.audit_allowed_outbound,
+            "audit_allowed_running": self.audit_allowed_running,
             "audit_allowed_forced": self.audit_allowed_forced,
             "audit_recognised": self.audit_recognised,
             "audit_rules": self.audit_rules,

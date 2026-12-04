@@ -41,6 +41,7 @@ Other keys of a finding (apt details) may be present.
 | `attackers` | object (fail2ban, sshd, firewall state, `trends` with `--trends`) | yes |
 | `audit` | list of Finding | yes (no `--audit`) |
 | `audit_allowed_outbound`, `audit_allowed_forced` | object rule → count | no |
+| `audit_allowed_running` | object rule → bool (#335): for `allowed_outbound` rules that matched no connection, whether a process of that name is running; rules for any process (`*`) are left out | no |
 | `audit_recognised` | object product → sockets recognised as multipass / LXD plumbing | no |
 | `audit_rules` | object | no |
 | `apt_refresh` | object (`state`, `seconds`, `error`, `lists_updated_at`) | no |

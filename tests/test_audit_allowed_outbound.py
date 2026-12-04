@@ -139,3 +139,80 @@ def test_html_zero_hits_line():
     assert ("allowed outbound: 0 (rules: tor:9001; no matching connection at scan time)"
             " — configured in <code>[audit] allowed_outbound</code>") in html
     assert r.to_dict()["audit_allowed_outbound"] == {"tor:9001": 0}
+
+
+# --- #335: is the allowlisted program running when its rule matched nothing? ---
+
+def _rules(*texts):
+    rules, errors = ad.parse_outbound_allow(list(texts))
+    assert not errors
+    return rules
+
+
+def test_idle_rule_processes():
+    rules = _rules("tor:9001", "node-exp*:9100", "*:5222", "unbound:53")
+    hits = {"tor:9001": 0, "node-exp*:9100": 0, "*:5222": 0, "unbound:53": 3}
+    running = {"systemd", "tor", "sshd"}
+    assert ad.idle_rule_processes(rules, hits, running) == {
+        "tor:9001": True, "node-exp*:9100": False}       # "*" and matched rules left out
+    assert ad.idle_rule_processes(rules, hits, None) == {}
+
+
+def test_summary_running_and_missing():
+    hits = {"tor:9001": 0}
+    assert ad.allowed_summary(hits, {"tor:9001": True}) == (
+        "allowed outbound: 0 (tor:9001 — tor is running, no connection at scan time)")
+    assert ad.allowed_summary(hits, {"tor:9001": False}) == (
+        "allowed outbound: 0 (tor:9001 — no tor process found)")
+    # a "*" rule (not looked up) keeps today's line
+    assert ad.allowed_summary({"*:5222": 0}, {}) == (
+        "allowed outbound: 0 (rules: *:5222; no matching connection at scan time)")
+    assert ad.allowed_summary({"tor:9001": 2, "i2pd:7656@10.0.0.0/8": 0},
+                              {"i2pd:7656@10.0.0.0/8": False}) == (
+        "allowed outbound: 2 (tor:9001; no match: i2pd:7656@10.0.0.0/8 — no i2pd "
+        "process found)")
+
+
+def test_missing_process_is_low():
+    rules = _rules("tor:9001", "i2pd:7656")
+    fs = ad.missing_process_findings(rules, {"tor:9001": True, "i2pd:7656": False})
+    assert [(f.severity.value, f.title) for f in fs] == [
+        ("low", "[audit] allowed_outbound i2pd:7656: no i2pd process found")]
+
+
+def test_running_comms(tmp_path):
+    for pid, name in (("1", "systemd"), ("42", "tor"), ("self", "x")):
+        (tmp_path / pid).mkdir()
+        (tmp_path / pid / "comm").write_text(name + "\n")
+    (tmp_path / "77").mkdir()                              # exited: no comm
+    assert ad.running_comms(str(tmp_path)) == {"systemd", "tor"}
+    assert ad.running_comms(str(tmp_path / "nope")) is None
+
+
+def test_audit_reports_idle_tor(monkeypatch):
+    """www2, 2026-12-04: tor runs but has no circuit at scan time."""
+    monkeypatch.setattr(ad, "run", lambda *a, **k: Cmd(0, "", ""))
+    for name in ("check_reverse_ssh", "check_persistence", "_check_proc_origin",
+                 "_check_pkg_integrity", "_check_accounts", "_check_suid",
+                 "_check_accepted_password", "_check_caps", "_check_rootkit"):
+        monkeypatch.setattr(ad, name, lambda *a, **k: [])
+    monkeypatch.setattr(ad, "running_comms", lambda: {"tor", "sshd"})
+    notes: dict = {}
+    fs = ad.audit(None, ["tor:9001"], notes)
+    assert fs == [] and notes["allowed_outbound_running"] == {"tor:9001": True}
+    monkeypatch.setattr(ad, "running_comms", lambda: {"sshd"})
+    notes = {}
+    fs = ad.audit(None, ["tor:9001"], notes)
+    assert [f.severity.value for f in fs] == ["low"]
+    assert notes["allowed_outbound_running"] == {"tor:9001": False}
+
+
+def test_html_and_json_running():
+    from kevward.engine import RunResult
+    from kevward.reporting.html import render
+    r = RunResult(host="www2", generated_at="2026-12-04T00:00:00+00:00", os="Ubuntu 24.04")
+    r.audit = []
+    r.audit_allowed_outbound = {"tor:9001": 0}
+    r.audit_allowed_running = {"tor:9001": True}
+    assert "tor:9001 — tor is running, no connection at scan time" in render(r)
+    assert r.to_dict()["audit_allowed_running"] == {"tor:9001": True}
