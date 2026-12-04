@@ -38,6 +38,12 @@ JA: dict[str, str] = {
         "apt リスト: <b>{when} UTC（{hours} 時間前）</b>",
     "apt lists: {when} UTC ({hours} h ago)": "apt リスト: {when} UTC（{hours} 時間前）",
     "(previous report: {before}, {change})": "（前回のレポート: {before}、{change}）",
+    "fail2ban sshd jail — total failed <b>{failed}</b> · total banned "
+    "<b>{banned}</b> (since fail2ban started)":
+        "fail2ban の sshd jail — 累計の失敗 <b>{failed}</b> · 累計 BAN <b>{banned}</b>"
+        "（fail2ban の起動以降）",
+    " · last 24 h: <b>{n}</b> attempts from <b>{s}</b> sources (≈{per} per source)":
+        " · 直近 24 時間: <b>{s}</b> 件の送信元から <b>{n}</b> 回（1 送信元あたり約 {per} 回）",
     "new check ({version})": "新しいチェック（{version}）",
     "new": "新規",
     "escalated: {was} → {now}": "格上げ：{was} → {now}",
@@ -253,6 +259,12 @@ DE: dict[str, str] = {
         'apt-Listen: {when} UTC (vor {hours} Std.)',
     '(previous report: {before}, {change})':
         '(vorheriger Bericht: {before}, {change})',
+    "fail2ban sshd jail — total failed <b>{failed}</b> · total banned "
+    "<b>{banned}</b> (since fail2ban started)":
+        "fail2ban-sshd-Jail — Fehlschläge gesamt <b>{failed}</b> · Sperren gesamt "
+        "<b>{banned}</b> (seit dem Start von fail2ban)",
+    " · last 24 h: <b>{n}</b> attempts from <b>{s}</b> sources (≈{per} per source)":
+        " · letzte 24 Std.: <b>{n}</b> Versuche von <b>{s}</b> Quellen (≈{per} pro Quelle)",
     'new check ({version})':
         'neue Prüfung ({version})',
     'new':

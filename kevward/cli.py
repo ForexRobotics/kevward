@@ -460,6 +460,17 @@ def _cmd_report(args) -> Path:
     result = run_engine(cfg, do_apply=False, dry_run=True)
     host_terms = detected_kev_terms(cfg.policy.services or None)
     result.attackers = _collect_attackers(args.trends, host_terms, cfg)
+    try:
+        # a jail that counts nothing while sshd keeps failing (#336)
+        f2b_fs = fail2ban.jail_findings(
+            (result.attackers.get("fail2ban") or {}).get("sshd"),
+            (result.attackers.get("logwatch") or {}).get("ssh_attempts_24h"))
+        if f2b_fs:
+            from .model import ServiceReport
+            result.services.append(ServiceReport(service="fail2ban", present=True,
+                                                 findings=f2b_fs))
+    except Exception:
+        pass  # an extra hint must never break a report
     if cfg.update.check:
         try:
             from .integrations.update_check import update_findings
