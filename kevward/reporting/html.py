@@ -252,7 +252,7 @@ def _allowed_note(result: RunResult, t: Translator = _EN) -> str:
     """One line for outbound connections silenced by [audit] allowed_outbound."""
     from ..audit import allowed_summary
     hits = getattr(result, "audit_allowed_outbound", None)
-    line = allowed_summary(hits)
+    line = allowed_summary(hits, getattr(result, "audit_allowed_running", None))
     if not line:
         return ""
     msg = ("{line} — matched <code>[audit] allowed_outbound</code>" if sum(hits.values())

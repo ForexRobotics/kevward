@@ -1657,6 +1657,50 @@ def _check_user_units() -> list[Finding]:
     return out
 
 
+def running_comms(proc_root: str = "/proc") -> set[str] | None:
+    """Names (``comm``) of the running processes, or None when /proc cannot
+    be read. Read-only."""
+    try:
+        pids = [d for d in os.listdir(proc_root) if d.isdigit()]
+    except OSError:
+        return None
+    names: set[str] = set()
+    for pid in pids:
+        try:
+            with open(f"{proc_root}/{pid}/comm", errors="replace") as fh:
+                names.add(fh.read().strip())
+        except OSError:
+            continue                      # exited meanwhile, or not ours to read
+    return names
+
+
+def idle_rule_processes(rules: list[OutboundRule], hits: dict[str, int],
+                        running: set[str] | None) -> dict[str, bool]:
+    """For each rule that matched no connection (#335): is a process of its
+    name running? Rules for any process (``*``) are left out: there is nothing
+    to look up. {} when ``running`` is unknown. Pure."""
+    if running is None:
+        return {}
+    out: dict[str, bool] = {}
+    for r in rules:
+        if hits.get(r.text) or r.proc == "*":
+            continue
+        out[r.text] = any(fnmatch.fnmatchcase(name, r.proc) for name in running)
+    return out
+
+
+def missing_process_findings(rules: list[OutboundRule],
+                             running: dict[str, bool]) -> list[Finding]:
+    """LOW for an allowlisted program that is not running at all (#335):
+    something someone relied on has disappeared. Pure."""
+    by_text = {r.text: r for r in rules}
+    return [_f(Severity.LOW,
+               f"[audit] allowed_outbound {text}: no {by_text[text].proc} process found",
+               detail="the rule allows this program's outbound connections, but no "
+                      "process of that name is running (stopped, renamed or removed?)")
+            for text, up in sorted(running.items()) if not up and text in by_text]
+
+
 def audit(allow_forced: list[str] | None = None,
           allowed_outbound: list[str] | None = None,
           notes: dict | None = None) -> list[Finding]:
@@ -1677,9 +1721,13 @@ def audit(allow_forced: list[str] | None = None,
                 + _check_accounts() + _check_accepted_password() + _check_suid()
                 + _check_caps()
                 + _check_rootkit())
+    # A rule with no connection: is its program running at all? (#335)
+    running = idle_rule_processes(rules, hits, running_comms()) if rules else {}
+    findings += missing_process_findings(rules, running)
     findings.sort(key=lambda f: f.severity.rank, reverse=True)
     if notes is not None:
         notes["allowed_outbound_hits"] = hits
+        notes["allowed_outbound_running"] = running
         notes["allowed_forced_hits"] = forced_hits
         # multipass / LXD sockets recognised as their own plumbing (#252)
         notes["recognised_sockets"] = recognised
@@ -1702,21 +1750,40 @@ def forced_summary(hits: dict[str, int] | None) -> str:
     return f"allowed forced commands: {total} ({matched}{tail})"
 
 
-def allowed_summary(hits: dict[str, int] | None) -> str:
+def _idle_rule(rule: str, running: dict[str, bool]) -> str:
+    """``tor:9001 — tor is running, no connection at scan time`` (#335)."""
+    if rule not in running:
+        return rule
+    proc = rule.split("@", 1)[0].rpartition(":")[0]
+    if running[rule]:
+        return f"{rule} — {proc} is running, no connection at scan time"
+    return f"{rule} — no {proc} process found"
+
+
+def allowed_summary(hits: dict[str, int] | None,
+                    running: dict[str, bool] | None = None) -> str:
     """``allowed outbound: 2 (tor:9001)``; with rules but no match (#175)
     ``allowed outbound: 0 (rules: tor:9001; no matching connection at scan
-    time)``; "" when no rule is configured."""
+    time)``; "" when no rule is configured. With ``running`` (#335), each rule
+    that matched nothing says whether its program is running:
+    ``allowed outbound: 0 (tor:9001 — tor is running, no connection at scan
+    time)``."""
     if not hits:
         return ""
+    running = running or {}
     total = sum(hits.values())
+    idle = sorted(k for k, v in hits.items() if not v)
     if total == 0:
+        if any(k in running for k in idle):
+            return "allowed outbound: 0 (" + "; ".join(
+                _idle_rule(k, running) for k in idle) + ")"
         return (f"allowed outbound: 0 (rules: {', '.join(sorted(hits))}; "
                 "no matching connection at scan time)")
     matched = {k: v for k, v in hits.items() if v}
     rules = ", ".join(f"{k} ×{v}" if v > 1 and len(matched) > 1 else k
                       for k, v in sorted(matched.items()))
-    idle = sorted(k for k, v in hits.items() if not v)
-    tail = f"; no match: {', '.join(idle)}" if idle else ""
+    tail = (f"; no match: {', '.join(_idle_rule(k, running) for k in idle)}"
+            if idle else "")
     return f"allowed outbound: {total} ({rules}{tail})"
 
 
@@ -1744,11 +1811,13 @@ def run_cli(use_json: bool, allow_forced: list[str] | None = None,
         from .jsonout import findings_doc
         print(json.dumps(findings_doc(
             findings, allowed_outbound_hits=notes.get("allowed_outbound_hits") or {},
+            allowed_outbound_running=notes.get("allowed_outbound_running") or {},
             allowed_forced_hits=notes.get("allowed_forced_hits") or {}),
             indent=2, ensure_ascii=False))
     else:
         _print_findings(findings)
-        line = allowed_summary(notes.get("allowed_outbound_hits"))
+        line = allowed_summary(notes.get("allowed_outbound_hits"),
+                               notes.get("allowed_outbound_running"))
         if line:
             print(f"  ({line} — [audit] allowed_outbound)")
         for what, n in sorted((notes.get("recognised_sockets") or {}).items()):

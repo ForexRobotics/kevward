@@ -478,6 +478,7 @@ def _cmd_report(args) -> Path:
         result.audit = ad.audit(cfg.audit.allowed_forced_commands,
                                 cfg.audit.allowed_outbound, notes)
         result.audit_allowed_outbound = notes.get("allowed_outbound_hits") or {}
+        result.audit_allowed_running = notes.get("allowed_outbound_running") or {}
         result.audit_allowed_forced = notes.get("allowed_forced_hits") or {}
         result.audit_recognised = notes.get("recognised_sockets") or {}
         result.audit_rules = audit_rule_counts(cfg)

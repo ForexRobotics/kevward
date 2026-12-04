@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **audit: is the allowlisted program running? (#335, #338)** When an
+  `[audit] allowed_outbound` rule matched no connection, the report now says
+  whether a process of that name runs: `allowed outbound: 0 (tor:9001 — tor
+  is running, no connection at scan time)` (normal for an idle client, e.g. a
+  Tor client used once a day goes dormant), or `no tor process found` plus a
+  LOW finding, since a program someone allowlisted has disappeared. Read from
+  `/proc/*/comm` only; rules for any process (`*`) keep today's line. JSON:
+  `audit_allowed_running`.
+
 ## 0.27.0
 
 The report in German, and in every language for consoles (FR Security Centre
