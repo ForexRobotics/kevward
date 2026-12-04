@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **truthgate's `lockdown` mode (#330).** truthgate renames its `enforce`
+  mode to `lockdown` before its public release. kevward now treats both as
+  lockdown wherever it reads the mode (the apply maintenance window, the
+  refusal and the automatic-updater warnings), and says "lockdown" in its
+  messages. kevward never sends a mode to truthgate.
+
 - **report: German (`de`) and the report in every language for consoles.**
   `[report] lang = "de"` / `kevward report --lang de` renders the report's
   frame in German (machine-assisted; corrections from native speakers are

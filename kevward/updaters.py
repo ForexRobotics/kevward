@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Forex Robotics Co., Ltd.
 
-"""Automatic updaters and truthgate's enforce mode (#229, #247).
+"""Automatic updaters and truthgate's lockdown mode (#229, #247).
 
-Under truthgate's enforce mode, package changes only work inside a
+In truthgate's lockdown mode (formerly ``enforce``), package changes only work inside a
 maintenance window. Outside one, dpkg's new binaries are blocked and packages
 are left half-configured. So:
 
 - ``kevward apply`` (shell, the weekly timer, a console job) refuses when
-  truthgate enforces and no ``apply`` window is open (#247);
+  truthgate is in lockdown and no ``apply`` window is open (#247);
 - the report warns when unattended-upgrades or ``kevward-apply.timer`` would
   run there (#229, #247), and says what unattended-upgrades installed lately
   so "nothing pending" can be told apart from "already installed" (#229).
@@ -61,6 +61,16 @@ def truthgate_status(cfg, *, runner=None, check=None) -> dict:
             "maintenance": m if isinstance(m, dict) else None, "error": ""}
 
 
+#: truthgate's lockdown mode. It was called ``enforce`` before truthgate's
+#: public release (#330); both are read as lockdown while truthgate switches.
+LOCKDOWN_MODES = ("lockdown", "enforce")
+
+
+def is_lockdown(mode) -> bool:
+    """True for truthgate's lockdown mode, by its old name too (#330). Pure."""
+    return mode in LOCKDOWN_MODES
+
+
 def apply_refusal(st: dict) -> str | None:
     """Why ``apply`` must not run now, or None (#247). Pure. A wrong "go on"
     breaks the host; a wrong "refuse" only delays updates."""
@@ -69,11 +79,11 @@ def apply_refusal(st: dict) -> str | None:
     if not st.get("readable"):
         return ("truthgate is installed but its status cannot be read "
                 f"({st.get('error') or 'no answer'}); not applying. Apply from the console")
-    if st.get("mode") != "enforce":
+    if not is_lockdown(st.get("mode")):
         return None
     if (st.get("maintenance") or {}).get("kind") == "apply":
         return None
-    return ("truthgate is enforcing and no maintenance window is open; "
+    return ("truthgate is in lockdown and no maintenance window is open; "
             "apply from the console")
 
 
@@ -158,14 +168,14 @@ def uu_installed(text: str, now: datetime) -> dict:
 # --- findings -------------------------------------------------------------------------
 
 def enforce_findings(st: dict, uu: dict, apply_timer: bool) -> list[Finding]:
-    """MEDIUM for an automatic updater on a host truthgate enforces. Pure."""
-    if st.get("mode") != "enforce":
+    """MEDIUM for an automatic updater on a host in truthgate lockdown. Pure."""
+    if not is_lockdown(st.get("mode")):
         return []
     out = []
     if uu.get("active"):
         out.append(Finding(
             service="kevward", kind=FindingKind.CONFIG, severity=Severity.MEDIUM,
-            title="two automatic updaters: unattended-upgrades runs while truthgate enforces",
+            title="two automatic updaters: unattended-upgrades runs while truthgate is in lockdown",
             detail="Outside a maintenance window dpkg's new binaries are blocked and packages "
                    "are left half-configured. Updates should go through kevward (console "
                    "apply) inside a window: turn unattended-upgrades off on this host "
@@ -173,7 +183,7 @@ def enforce_findings(st: dict, uu: dict, apply_timer: bool) -> list[Finding]:
     if apply_timer:
         out.append(Finding(
             service="kevward", kind=FindingKind.CONFIG, severity=Severity.MEDIUM,
-            title="kevward-apply.timer is enabled, but truthgate enforces: updates are not "
+            title="kevward-apply.timer is enabled, but truthgate is in lockdown: updates are not "
                   "applied automatically on this host",
             detail="The weekly apply is refused while no maintenance window is open (#247). "
                    "Apply from the console, or disable the timer "
@@ -215,7 +225,7 @@ def host_findings(cfg, now: datetime | None = None, *, run=None, status=None,
     out: list[Finding] = []
     try:
         st = status if status is not None else truthgate_status(cfg)
-        if st.get("mode") == "enforce":
+        if is_lockdown(st.get("mode")):
             out += enforce_findings(st, uu_state(run), apply_timer_enabled(run))
     except Exception:  # noqa: BLE001
         pass

@@ -251,7 +251,13 @@ def cmd_apply(args) -> int:
     window = None
     fresh = True
     if not dry:
-        from .updaters import EXIT_REFUSED, record_refusal, refusal_source, truthgate_status
+        from .updaters import (
+            EXIT_REFUSED,
+            is_lockdown,
+            record_refusal,
+            refusal_source,
+            truthgate_status,
+        )
 
         st = truthgate_status(cfg)
         if st.get("installed"):           # #247 / #300: truthgate may need a window
@@ -259,7 +265,7 @@ def cmd_apply(args) -> int:
             from .tgwindow import ApplyWindow, current_unit, minutes_for
 
             minutes, needed = 1, True
-            if st.get("mode") == "enforce" and not st.get("maintenance"):
+            if is_lockdown(st.get("mode")) and not st.get("maintenance"):
                 plan, _ = compute_plan(cfg)
                 minutes = minutes_for(plan.get("apply_timeout_s"))
                 needed = bool(plan.get("items"))   # nothing to install: no window

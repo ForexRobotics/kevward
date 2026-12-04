@@ -3,10 +3,11 @@
 
 """Apply inside truthgate's maintenance window (#300, after #247).
 
-When truthgate enforces, packages may only change inside an ``apply`` window
-bound to the unit doing the work. Order, as agreed with truthgate (#300):
+In truthgate's lockdown mode (called ``enforce`` before #330), packages may
+only change inside an ``apply`` window bound to the unit doing the work.
+Order, as agreed with truthgate (#300):
 
-1. ``truthgate.status``. Not installed / not enforcing → nothing to do.
+1. ``truthgate.status``. Not installed / not in lockdown → nothing to do.
    Installed but unreadable → refuse (as #247).
 2. No window → ``truthgate.maintenance.open`` with ``kind: apply``,
    ``minutes`` (``plan.apply_timeout_s`` rounded up, ≤ 240), ``unit`` (the
@@ -38,6 +39,7 @@ import re
 import time
 
 from .ssh_gate import GateError
+from .updaters import is_lockdown
 
 MAX_MINUTES = 240
 _OWN_UNIT = re.compile(r"^kevward-apply(-[A-Za-z0-9_.-]+)?\.service$")
@@ -105,7 +107,7 @@ class ApplyWindow:
 
     # --- public -----------------------------------------------------------------------
     def acquire(self) -> str | None:
-        """None when apply may go on (no truthgate, not enforcing, or a bound
+        """None when apply may go on (no truthgate, not in lockdown, or a bound
         window); otherwise why not. Never raises."""
         try:
             return self._acquire()
@@ -118,12 +120,12 @@ class ApplyWindow:
 
     def _acquire(self) -> str | None:
         st = self._status()
-        if st.get("mode") != "enforce":
+        if not is_lockdown(st.get("mode")):
             return None
         m = st.get("maintenance")
         if not m:
             if not self.unit or not _OWN_UNIT.match(self.unit):
-                raise _Refuse("truthgate is enforcing and no maintenance window is open; "
+                raise _Refuse("truthgate is in lockdown and no maintenance window is open; "
                               "kevward opens one only for its own apply units (the console's "
                               "apply job or kevward-apply.service), not for a login session "
                               f"or another unit ({self.unit or 'none'}). Apply from the "
@@ -154,7 +156,7 @@ class ApplyWindow:
                     return st["maintenance"]
                 continue
             if code == "precondition_failed":
-                raise _Refuse("truthgate stopped enforcing while kevward was opening a "
+                raise _Refuse("truthgate left lockdown while kevward was opening a "
                               "window; run apply again")
             raise _Refuse("truthgate refused to open a maintenance window ("
                           f"{code}: {str(r.get('error') or '')[:200]})")

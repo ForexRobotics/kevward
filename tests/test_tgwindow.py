@@ -85,6 +85,12 @@ def test_current_unit():
     assert tw.current_unit("0::/\n") is None
 
 
+def test_lockdown_by_its_new_name_opens_a_window():
+    tg = FakeTruthgate(mode="lockdown")
+    w = window(tg)
+    assert w.acquire() is None and w.opened and "maintenance.open" in tg.ops()
+
+
 def test_not_enforcing_or_not_installed():
     tg = FakeTruthgate(mode="audit")
     assert window(tg).acquire() is None and tg.ops() == ["status"]
@@ -174,7 +180,7 @@ def test_login_session_does_not_open():
     assert window(FakeTruthgate(), unit="kevward-apply.service").acquire() is None
 
 
-@pytest.mark.parametrize("code,text", [("precondition_failed", "stopped enforcing"),
+@pytest.mark.parametrize("code,text", [("precondition_failed", "left lockdown"),
                                        ("forbidden", "refused to open")])
 def test_open_errors(code, text):
     assert text in window(FakeTruthgate(open_code=code)).acquire()

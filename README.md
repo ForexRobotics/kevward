@@ -423,7 +423,8 @@ sudo cp systemd/kevward-apply.* /etc/systemd/system/
 sudo systemctl enable --now kevward-apply.timer      # weekly security patching
 ```
 
-On a host where truthgate enforces its execution allow-list, packages can
+On a host where truthgate is in lockdown (it enforces its execution
+allow-list; the mode was called `enforce` before truthgate's release), packages can
 only change inside a maintenance window bound to the unit doing the work.
 When there is something to install, the console's apply job and this timer
 open an `apply` window for their own unit (`kevward-apply-<job>.service` /
@@ -434,7 +435,7 @@ with exit code 5, when it cannot get a bound window, when the window belongs
 to another unit, or when truthgate is installed but its status cannot be
 read. Nothing is installed and no reboot is scheduled. The report then shows the refusal
 (`apply_refused` in report.json), warns when `kevward-apply.timer` or
-unattended-upgrades would run on an enforcing host, and lists what
+unattended-upgrades would run on a host in lockdown, and lists what
 unattended-upgrades installed in the last 7 days.
 
 ### Collecting reports from several hosts
@@ -570,7 +571,7 @@ report in another language: every report run also writes `report.en.html`,
 `gate.selfpaths` lists every path on the console's way in (launcher
 and its sha256, interpreter, login shell, sudo, package directory, every
 program kevward runs, the apply unit names), so an execution allow-list such
-as truthgate's enforce mode can keep the host manageable; take it again after
+as truthgate's lockdown mode can keep the host manageable; take it again after
 `self.update`.
 
 `config.set` (`{"set": {"report.lang": "ja"}, "expect_sha256": "<from

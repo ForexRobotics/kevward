@@ -54,7 +54,7 @@ RunResult above, plus:
 | `summary` | object: `counts`, `act_now`, `apt_rows_deduplicated`, `audit_indicators`, `kev`, `attack`, `changes` | no |
 | `summary.changes` | {`previous_generated_at`, `previous_kevward_version`, `new_check`, `new`, `escalated`, `resolved`} (#325) | yes (no usable previous report) |
 | `last_apply` | {`job_id`, `finished`, `state`, `installed_count`} | yes |
-| `apply_refused` | {`time`, `source` (`cli` / `systemd` / `job`), `reason`}: an apply refused under truthgate's enforce mode | yes |
+| `apply_refused` | {`time`, `source` (`cli` / `systemd` / `job`), `reason`}: an apply refused under truthgate's lockdown mode | yes |
 
 ## `last-run.json`
 
