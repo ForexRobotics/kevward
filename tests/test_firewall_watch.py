@@ -92,6 +92,7 @@ def test_running_kernel_source_and_ipv6(monkeypatch):
     assert fw.has_global_ipv6()
 
 
+@pytest.mark.host_state
 def test_host_findings_off_ubuntu(monkeypatch):
     from kevward import util
     monkeypatch.setattr(util, "is_debian", lambda: True)
