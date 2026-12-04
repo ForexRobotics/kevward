@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **report: fail2ban's sshd jail counters (#336).** "Currently banned: 0" for
+  days looked like a broken fail2ban. The attack section now shows the jail's
+  own counters and how spread the attempts are, e.g. "fail2ban sshd jail —
+  total failed 62 · total banned 6 (since fail2ban started) · last 24 h: 64
+  attempts from 41 sources (≈1.6 per source)": many sources each staying
+  under `maxretry` rarely trigger a ban, and bans expire. A LOW finding only
+  when the jail counts nothing although sshd failed at least 20 times in 24 h
+  (its backend or log path is wrong). JSON: `summary.attack.fail2ban_sshd`,
+  `summary.attack.ssh_sources_24h`.
+
 - **audit: is the allowlisted program running? (#335, #338)** When an
   `[audit] allowed_outbound` rule matched no connection, the report now says
   whether a process of that name runs: `allowed outbound: 0 (tor:9001 — tor

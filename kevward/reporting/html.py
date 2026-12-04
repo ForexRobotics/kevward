@@ -180,6 +180,22 @@ def _change_badge(f, t: Translator = _EN) -> str:
     return f" <span class='chg chg-{_esc(change)}' data-change='{_esc(change)}'>{text}</span>"
 
 
+def _jail_line(f2b: dict, lw: dict, t: Translator = _EN) -> str:
+    """fail2ban's sshd jail counters and how spread the attempts are (#336), so
+    "0 banned now" does not read as a broken fail2ban."""
+    sshd = (f2b or {}).get("sshd") or {}
+    if sshd.get("total_failed") is None:
+        return ""
+    line = t("fail2ban sshd jail — total failed <b>{failed}</b> · total banned "
+             "<b>{banned}</b> (since fail2ban started)",
+             failed=sshd.get("total_failed", 0), banned=sshd.get("total_banned") or 0)
+    n24, s24 = (lw or {}).get("ssh_attempts_24h"), (lw or {}).get("ssh_sources_24h")
+    if n24 and s24:
+        line += t(" · last 24 h: <b>{n}</b> attempts from <b>{s}</b> sources "
+                  "(≈{per} per source)", n=n24, s=s24, per=f"{n24 / s24:.1f}")
+    return f"<p class='muted' style='font-size:12px'>{line}</p>"
+
+
 def _changes_line(result, t: Translator = _EN) -> str:
     """Header line: counts since the previous report (#325)."""
     ch = getattr(result, "changes", None)
@@ -754,6 +770,7 @@ def render(result: RunResult, lang: str | None = None) -> str:
         <p class="muted">{t('fail2ban bans — currently banned: <span class="kpi">{live}</span> · unique '
                             'offenders seen: <b>{unique}</b>', live=f2b.get('live_total', 0),
                             unique=f2b.get('unique_ips', 0))}</p>
+        {_jail_line(f2b, lw, t)}
         {ban_bars}
       </div>
       <div>

@@ -57,6 +57,9 @@ def _attack(att: dict) -> dict:
         "ssh_unique_sources": int(lw.get("ssh_unique_sources") or 0),
         "ssh_failed_24h": lw.get("ssh_attempts_24h"),
         "ssh_failed_7d": lw.get("ssh_attempts_7d"),
+        "ssh_sources_24h": lw.get("ssh_sources_24h"),
+        # fail2ban's sshd jail counters (#336), null without the jail / root
+        "fail2ban_sshd": f2b.get("sshd"),
         "ssh_window": {"start": lw.get("ssh_window_start"), "end": lw.get("ssh_window_end")},
         # Counters reset when the ruleset is reloaded: "since" is that time
         # (epoch seconds), so a console can turn totals into per-day numbers.
