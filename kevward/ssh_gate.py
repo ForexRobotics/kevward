@@ -382,7 +382,7 @@ def install_release(want: str, *, runner=None, prefix: Path | None = None,
         # environment is also replaced. Only the validated version is used.
         env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
                "HOME": "/root", "PIP_CONFIG_FILE": "/dev/null"}
-        r = runner([py, "-m", "pip", "install", "--isolated", "--no-input",
+        r = runner([py, "-I", "-m", "pip", "install", "--isolated", "--no-input",
                     "--disable-pip-version-check", "--index-url", INDEX_URL,
                     f"kevward=={want}"], timeout=UPDATE_TIMEOUT_S, env=env,
                    clean_env=True)
@@ -394,15 +394,18 @@ def install_release(want: str, *, runner=None, prefix: Path | None = None,
                     or "Could not find a version that satisfies" in out):
                 raise GateError("not_found", f"kevward {want} is not on PyPI")
             raise GateError("internal", "pip failed: " + _pip_tail(out, 15))
-        chk = runner([str(prefix / "bin" / "kevward"), "--version"], timeout=30,
-                     env=env, clean_env=True)
+        # The new code runs through the venv's python, never the bin/kevward pip
+        # has just written: truthgate's self_update window lets this unit write
+        # /opt/kevward but not run what it wrote until the window closes (12/6).
+        # -I: no PYTHON* variables, no cwd / script dir on sys.path.
+        chk = runner(kevward_cmd(prefix, "--version"), timeout=30, env=env, clean_env=True)
         got = (chk.out or "").strip().split()[-1:] or [""]
         if chk.rc != 0 or got[0] != want:
             raise GateError("internal", f"installed, but `kevward --version` says "
                             f"{(chk.out or chk.err).strip()[:80]!r}, not {want}")
         # Byte-compile now, inside the update (and truthgate's window), so
         # runs never need to write .pyc into the package (#228).
-        runner([py, "-m", "compileall", "-q", "-x", r"/tests?/",
+        runner([py, "-I", "-m", "compileall", "-q", "-x", r"/tests?/",
                 *[str(p) for p in sorted(prefix.glob("lib/python3*/site-packages/kevward"))]],
                timeout=120, env=env, clean_env=True)
         duration = round(time.monotonic() - t0, 1)
@@ -447,11 +450,19 @@ def _install_in_unit(want: str, *, config_path: Path | None, runner=None) -> dic
 
 
 
+def kevward_cmd(prefix: Path, *args: str) -> list[str]:
+    """Run the venv's kevward without executing ``bin/kevward``:
+    ``<prefix>/bin/python -I -m kevward.cli ...``. Every release that can be a
+    self.update target (>= 0.17.0) has ``if __name__ == "__main__"`` in cli.py;
+    there is no ``kevward/__main__.py`` in them, so not ``-m kevward``."""
+    return [str(prefix / "bin" / "python"), "-I", "-m", "kevward.cli", *args]
+
+
 def _post_update(runner, prefix: Path, env: dict) -> dict:
     """Run the *new* version's ``setup --refresh`` (#235), so fixes to
     kevward's managed unit drop-ins reach the host with the update itself.
     Its failure is reported, never fatal: the update already succeeded."""
-    r = runner([str(prefix / "bin" / "kevward"), "setup", "--refresh", "--json"],
+    r = runner(kevward_cmd(prefix, "setup", "--refresh", "--json"),
                timeout=60, env=env, clean_env=True)
     try:
         resp = json.loads((r.out or "").strip().splitlines()[-1])

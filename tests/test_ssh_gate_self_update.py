@@ -41,9 +41,9 @@ class FakeRunner:
 
     def __call__(self, args, timeout=120, env=None, clean_env=False):
         self.calls.append((args, timeout, env, clean_env))
-        if args[1:3] == ["-m", "pip"]:
+        if args[1:4] == ["-I", "-m", "pip"]:
             return self.pip
-        if args[1:3] == ["setup", "--refresh"]:
+        if args[1:6] == ["-I", "-m", "kevward.cli", "setup", "--refresh"]:
             return self.refresh
         want = args and self.calls[0][0][-1].split("==")[1]
         return self.version or Cmd(0, f"kevward {want}\n", "")
@@ -72,7 +72,10 @@ def test_update_happy_path_and_record(tmp_path):
     assert timeout == g.UPDATE_TIMEOUT_S and clean is True
     assert env["PIP_CONFIG_FILE"] == "/dev/null" and not any(
         k.startswith("PIP_") and k != "PIP_CONFIG_FILE" for k in env)
-    assert r.calls[1][0] == [str(VENV / "bin" / "kevward"), "--version"]
+    # never bin/kevward: truthgate's self_update window does not let the unit
+    # run files it has just written (12/6)
+    assert r.calls[1][0] == [str(VENV / "bin" / "python"), "-I", "-m", "kevward.cli", "--version"]
+    assert not any(c[0][0].endswith("/bin/kevward") for c in r.calls)
     rec = json.loads((tmp_path / "ch.jsonl").read_text())
     assert rec["kind"] == "self.update" and rec["new"] == "99.0.0"
     [f] = engine.gate_change_findings([rec])
@@ -138,7 +141,7 @@ def test_lock_conflict_and_unchanged(tmp_path):
         assert e.value.code == "conflict"
     data, r = run(tmp_path, {"version": __version__}, c=cfg(min_version="0.1.0"))
     assert data["unchanged"] is True
-    assert [c[0][1:] for c in r.calls] == [["setup", "--refresh", "--json"]]   # #235
+    assert [c[0][4:] for c in r.calls] == [["setup", "--refresh", "--json"]]   # #235
     assert data["post"] == {"refresh": "ok", "messages": ["updated /x"]}
 
 
@@ -146,7 +149,7 @@ def test_lock_conflict_and_unchanged(tmp_path):
 def test_update_runs_new_versions_refresh(tmp_path):
     data, r = run(tmp_path, {"version": "99.0.0"})
     last = r.calls[-1]
-    assert last[0] == [str(VENV / "bin" / "kevward"), "setup", "--refresh", "--json"]
+    assert last[0] == g.kevward_cmd(VENV, "setup", "--refresh", "--json")
     assert last[3] is True and data["post"]["refresh"] == "ok"
 
 
@@ -200,9 +203,9 @@ def test_package_never_writes_bytecode():
 def test_update_byte_compiles_inside_the_update(tmp_path):
     _data, r = run(tmp_path, {"version": "99.0.0"})
     cmds = [c[0] for c in r.calls]
-    comp = [c for c in cmds if c[1:3] == ["-m", "compileall"]]
+    comp = [c for c in cmds if c[1:4] == ["-I", "-m", "compileall"]]
     assert comp and cmds.index(comp[0]) < cmds.index(
-        [str(VENV / "bin" / "kevward"), "setup", "--refresh", "--json"])
+        [str(VENV / "bin" / "python"), "-I", "-m", "kevward.cli", "setup", "--refresh", "--json"])
 
 
 # --- in a transient unit when truthgate is installed (12/5) ------------------------------
@@ -300,3 +303,15 @@ def test_self_update_run_closes_window_after_failure(monkeypatch, capsys):
         raise g.GateError("internal", "pip failed: x")
     rc, doc = _run_cli(monkeypatch, capsys, win, boom)
     assert rc == 2 and doc["code"] == "internal" and win.released and doc["window"]
+
+
+
+def test_kevward_cmd_runs_the_new_code_without_bin_kevward(tmp_path):
+    """`python -I -m kevward.cli --version` prints what `kevward --version` does."""
+    import subprocess
+
+    assert g.kevward_cmd(Path("/opt/kevward"), "--version") == [
+        "/opt/kevward/bin/python", "-I", "-m", "kevward.cli", "--version"]
+    out = subprocess.run([sys.executable, "-I", "-m", "kevward.cli", "--version"],
+                         capture_output=True, text=True, cwd=tmp_path, check=True).stdout
+    assert out.strip() == f"kevward {__version__}"
