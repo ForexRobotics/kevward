@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.29.1
 
 - **ssh-gate self.update: never run the bin/kevward it has just written.**
   truthgate's CI (real lockdown) showed 0.29.0's update installing into
