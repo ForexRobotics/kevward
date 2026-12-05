@@ -203,3 +203,100 @@ def test_update_byte_compiles_inside_the_update(tmp_path):
     comp = [c for c in cmds if c[1:3] == ["-m", "compileall"]]
     assert comp and cmds.index(comp[0]) < cmds.index(
         [str(VENV / "bin" / "kevward"), "setup", "--refresh", "--json"])
+
+
+# --- in a transient unit when truthgate is installed (12/5) ------------------------------
+
+class UnitRunner:
+    def __init__(self, out, rc=0):
+        self.out, self.rc, self.calls = out, rc, []
+
+    def __call__(self, args, timeout=120, env=None, clean_env=False):
+        self.calls.append(args)
+        return Cmd(self.rc, self.out, "")
+
+
+@needs_venv
+def test_update_runs_in_its_own_unit(tmp_path):
+    win = {"opened_by": "kevward", "unit": "u", "closed": {"selfcheck_ok": True}}
+    r = UnitRunner("pip noise\n" + json.dumps(
+        {"ok": True, "data": {"duration_s": 12.5, "pip_tail": "ok", "post": {"ok": True},
+                              "window": win}}) + "\n")
+    data = g.op_self_update(cfg(), {"version": "9.9.9"}, changes_file=tmp_path / "ch.jsonl",
+                            client="203.0.113.5", now=NOW, runner=r, prefix=VENV,
+                            lock_path=tmp_path / "lock", config_path=Path("/etc/k.toml"),
+                            in_unit=True)
+    argv = r.calls[0]
+    assert argv[0] == "systemd-run" and "--wait" in argv and "--pipe" in argv
+    assert any(a.startswith("--unit=kevward-self-update-") and a.endswith(".service")
+               for a in argv)
+    assert argv[-5:] == ["self-update-run", "--version", "9.9.9", "-c", "/etc/k.toml"]
+    assert data["new"] == "9.9.9" and data["window"] == win
+    assert data["unit"].startswith("kevward-self-update-")
+    rec = json.loads((tmp_path / "ch.jsonl").read_text().splitlines()[-1])
+    assert rec["kind"] == "self.update" and rec["new"] == "9.9.9"
+
+
+@needs_venv
+@pytest.mark.parametrize("out,rc,code", [
+    (json.dumps({"ok": False, "error": "truthgate is in lockdown and …", "code": "forbidden"}),
+     5, "forbidden"),
+    (json.dumps({"ok": False, "error": "kevward 9.9.9 is not on PyPI", "code": "not_found"}),
+     2, "not_found"),
+    ("Failed to start transient service unit", 1, "internal"),
+])
+def test_unit_errors(tmp_path, out, rc, code):
+    with pytest.raises(g.GateError) as e:
+        g.op_self_update(cfg(), {"version": "9.9.9"}, changes_file=tmp_path / "ch.jsonl",
+                         client="x", now=NOW, runner=UnitRunner(out, rc), prefix=VENV,
+                         lock_path=tmp_path / "lock", in_unit=True)
+    assert e.value.code == code
+    assert not (tmp_path / "ch.jsonl").exists()           # nothing recorded on failure
+
+
+class _Win:
+    def __init__(self, why=None):
+        self.why, self.released, self.info = why, False, None
+
+    def acquire(self):
+        return self.why
+
+    def release(self):
+        self.released = True
+        self.info = {"opened_by": "kevward", "closed": {"selfcheck_ok": True}}
+        return self.info
+
+
+def _run_cli(monkeypatch, capsys, win, install):
+    from kevward import cli
+    monkeypatch.setattr("kevward.util.is_root", lambda: True)
+    args = cli.build_parser().parse_args(["self-update-run", "--version", "9.9.9"])
+    rc = cli.cmd_self_update_run(args, window=lambda c, u: win, install=install,
+                                 unit="kevward-self-update-x.service")
+    return rc, json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+
+def test_self_update_run_inside_the_window(monkeypatch, capsys):
+    order = []
+    win = _Win()
+    rc, doc = _run_cli(monkeypatch, capsys, win,
+                       lambda want: order.append(want) or {"duration_s": 1.0, "post": {},
+                                                           "pip_tail": "", "_out": "x"})
+    assert rc == 0 and doc["ok"] and order == ["9.9.9"] and win.released
+    assert doc["data"]["window"]["closed"]["selfcheck_ok"] is True and "_out" not in doc["data"]
+
+
+def test_self_update_run_refused_installs_nothing(monkeypatch, capsys):
+    done = []
+    rc, doc = _run_cli(monkeypatch, capsys, _Win("truthgate is in lockdown and …"),
+                       lambda want: done.append(want))
+    assert rc == 5 and doc["code"] == "forbidden" and not done
+
+
+def test_self_update_run_closes_window_after_failure(monkeypatch, capsys):
+    win = _Win()
+
+    def boom(want):
+        raise g.GateError("internal", "pip failed: x")
+    rc, doc = _run_cli(monkeypatch, capsys, win, boom)
+    assert rc == 2 and doc["code"] == "internal" and win.released and doc["window"]

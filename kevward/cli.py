@@ -568,6 +568,49 @@ def lang_report_path(out: Path, code: str) -> Path:
     return out.with_name(f"{out.stem}.{code}{out.suffix}")
 
 
+def cmd_self_update_run(args, *, window=None, install=None, unit=None) -> int:
+    """Inside ``kevward-self-update-<id>.service`` (started by ssh-gate
+    self.update when truthgate is installed): open truthgate's ``self_update``
+    window for this unit, wait until it is bound, pip install + compileall +
+    setup --refresh, close the window. One JSON line on stdout, as ssh-gate."""
+    import json
+
+    from . import ssh_gate as g
+    from .tgwindow import SelfUpdateWindow, current_unit, minutes_for
+    from .util import is_root
+
+    def emit(doc: dict, rc: int) -> int:
+        print(json.dumps(doc, ensure_ascii=False))
+        return rc
+
+    want = args.want
+    if not isinstance(want, str) or not g._VERSION.fullmatch(want):
+        return emit({"ok": False, "error": "bad version", "code": "bad_request"}, 2)
+    if not is_root():
+        return emit({"ok": False, "error": "must run as root", "code": "forbidden"}, 2)
+    cfg = Config.load(getattr(args, "config", None))
+    unit = unit if unit is not None else current_unit()
+    w = (window or (lambda c, u: SelfUpdateWindow(
+        c, minutes=minutes_for(g.SELF_UPDATE_WAIT_S), unit=u)))(cfg, unit)
+    why = w.acquire()
+    if why:
+        return emit({"ok": False, "error": why, "code": "forbidden",
+                     "window": w.info}, 5)
+    try:
+        res = (install or g.install_release)(want)
+        res.pop("_out", None)
+        doc, rc = {"ok": True, "data": res}, 0
+    except g.GateError as e:
+        doc, rc = {"ok": False, "error": e.message, "code": e.code}, 2
+    finally:
+        info = w.release()
+    if doc.get("ok"):
+        doc["data"]["window"] = info
+    else:
+        doc["window"] = info
+    return emit(doc, rc)
+
+
 def cmd_trends(args) -> int:
     cfg = _mkconfig(args)
     from .integrations import trends as trends_mod
@@ -874,6 +917,14 @@ def build_parser() -> argparse.ArgumentParser:
                     "(written by `kevward setup`; recorded in the change log, #223)")
     sg.add_argument("-c", "--config", help="path to config.toml")
     sg.set_defaults(func=cmd_ssh_gate)
+
+    sr2 = sub.add_parser(
+        "self-update-run",
+        help="(internal) the console's self.update, inside its transient unit",
+    )
+    sr2.add_argument("--version", dest="want", required=True)
+    sr2.add_argument("-c", "--config", help="path to config.toml")
+    sr2.set_defaults(func=cmd_self_update_run)
 
     su = sub.add_parser(
         "setup",
