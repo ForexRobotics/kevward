@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.29.0
+
+self.update runs inside truthgate's `self_update` window on hosts with truthgate,
+which now protects `/opt/kevward`.
 
 - **ssh-gate self.update inside truthgate's `self_update` window.** truthgate
   now protects `/opt/kevward` (12/5): in lockdown only a unit bound to a
