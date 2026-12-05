@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.1
 
 - **report: a new ssh-gate source that exempts itself is no longer silenced.**
   The NEW source finding (#283) skipped addresses in fail2ban's `ignoreip`, and
