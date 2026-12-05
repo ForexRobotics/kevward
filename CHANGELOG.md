@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **report: a new ssh-gate source that exempts itself is no longer silenced.**
+  The NEW source finding (#283) skipped addresses in fail2ban's `ignoreip`, and
+  `client.exempt` (#291) writes the caller's own address there, so a new
+  source that exempted itself also hid its own warning — what someone with a
+  stolen console key would do first (seen with a legitimate address change on
+  2026-12-05). The console's exemption slot no longer counts as trust; a new
+  source that set the exemption to itself is HIGH, and the detail lists the
+  addresses fail2ban already ignores. `[ssh_gate] known_sources` still
+  silences it. An exemption with no previous slot value now says
+  "(new; no previous slot exemption)".
+
 ## 0.28.0
 
 From the morning checks: a kernel bug that lets traffic past the firewall is

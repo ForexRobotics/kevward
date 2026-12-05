@@ -149,3 +149,58 @@ def test_capabilities_returns_client(tmp_path):
 def test_known_sources_not_writable_through_gate():
     keys = {k["key"]: k for k in g.schema()["keys"]}
     assert not keys["ssh_gate.known_sources"].get("writable")
+
+
+# --- 2026-12-05: a new source that exempts itself ---------------------------------------
+
+NEW = "124.45.166.182"
+SELF_EXEMPT = [rec("2026-11-20T01:00:00+00:00", CONSOLE),
+               rec("2026-11-25T15:27:00+00:00", NEW, "self.update", key="console-operate"),
+               dict(rec("2026-11-25T15:30:00+00:00", NEW, "client.exempt",
+                        key="console-operate"), address=NEW, replaced=CONSOLE)]
+
+
+def test_self_exempting_new_source_is_high():
+    fs = gs.new_source_findings(SELF_EXEMPT, NOW, lambda a: False,
+                                exemptions=["127.0.0.1/8", "::1", CONSOLE])
+    assert len(fs) == 1 and fs[0].severity == Severity.HIGH
+    assert fs[0].title.endswith("and it exempted itself from fail2ban")
+    assert "stolen key" in fs[0].detail
+    assert f"fail2ban already ignores: {CONSOLE}." in fs[0].detail
+
+
+def test_exempting_another_address_stays_medium():
+    recs = SELF_EXEMPT[:2] + [dict(SELF_EXEMPT[2], address=CONSOLE)]
+    fs = gs.new_source_findings(recs, NOW, lambda a: False)
+    assert fs[0].severity == Severity.MEDIUM and "exempted itself" not in fs[0].title
+
+
+def test_console_slot_does_not_make_a_source_known(tmp_path):
+    """The console sets its slot to the caller: that must not silence #283."""
+    from kevward.exempt import SLOT_CONF_NAME
+
+    (tmp_path / "jail.d").mkdir()
+    (tmp_path / "jail.conf").write_text("[DEFAULT]\nignoreip = 127.0.0.1/8 ::1\n")
+    (tmp_path / "jail.d" / "kevward-console.local").write_text(
+        f"[DEFAULT]\nignoreip = 127.0.0.1/8 ::1 {CONSOLE}\n")
+    (tmp_path / "jail.d" / SLOT_CONF_NAME).write_text(
+        f"[sshd]\nignoreip = %(known/ignoreip)s {NEW}\n")
+    assert NEW in gs.fail2ban_ignoreip(tmp_path)                       # fail2ban: ignored
+    assert NEW not in gs.fail2ban_ignoreip(tmp_path, exclude=(SLOT_CONF_NAME,))
+    p = tmp_path / "changes.jsonl"
+    p.write_text("".join(json.dumps(r) + "\n" for r in SELF_EXEMPT))
+    fs = gs.host_new_source_findings(
+        Config(), p, NOW, f2b=gs.fail2ban_ignoreip(tmp_path, exclude=(SLOT_CONF_NAME,)),
+        fw_allow=None)
+    assert [f.severity for f in fs] == [Severity.HIGH] and NEW in fs[0].title
+
+
+def test_known_sources_still_silences():
+    cfg = Config()
+    cfg.ssh_gate = SshGateConfig(known_sources=["124.45.0.0/16"])
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "c.jsonl"
+        p.write_text("".join(json.dumps(r) + "\n" for r in SELF_EXEMPT))
+        assert gs.host_new_source_findings(cfg, p, NOW, f2b=[], fw_allow=None) == []

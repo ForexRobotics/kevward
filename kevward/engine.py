@@ -369,7 +369,8 @@ def gate_change_findings(records: list[dict]) -> list[Finding]:
             if kind == "client.exempt":
                 was = rec.get("replaced")
                 title = (f"fail2ban exemption set to {rec.get('address', '?')} "
-                         + (f"(replacing {was}) " if was else "") + who)
+                         + (f"(replacing {was}) " if was
+                            else "(new; no previous slot exemption) ") + who)
             else:
                 title = f"fail2ban exemption {rec.get('replaced', '?')} removed {who}"
             out.append(Finding(
