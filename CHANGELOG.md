@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **ssh-gate self.update: never run the bin/kevward it has just written.**
+  truthgate's CI (real lockdown) showed 0.29.0's update installing into
+  `/opt/kevward` and then failing with `Operation not permitted:
+  '/opt/kevward/bin/kevward'`: a `self_update` window lets the unit write
+  protected places but not run what it wrote until the window closes. The
+  version check and `setup --refresh` now run the new code through the venv's
+  python (`bin/python -I -m kevward.cli …`), which every self.update target
+  (0.17.0 and later) supports; pip and compileall also run with `-I`.
+
 ## 0.29.0
 
 self.update runs inside truthgate's `self_update` window on hosts with truthgate,
