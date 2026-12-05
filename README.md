@@ -649,7 +649,11 @@ the state in which the console cannot connect.
 setup --refresh`, which brings kevward's managed unit drop-ins up to date (the
 response's `post`), so a fix there needs no step on the host. Updating to the
 version already installed only runs that refresh. A lower version rolls back and returns
-`"downgrade": true`. It needs its own opt-in, and never goes below the host's
+`"downgrade": true`. On a host with truthgate, which protects `/opt/kevward`,
+the update runs in its own transient unit (`kevward-self-update-<id>.service`)
+inside truthgate's `self_update` maintenance window (opened, waited until
+bound, closed; skipped when truthgate is not enforcing); the response then also
+has `unit` and `window`. It needs its own opt-in, and never goes below the host's
 floor:
 
 ```toml

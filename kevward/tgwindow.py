@@ -43,6 +43,9 @@ from .updaters import is_lockdown
 
 MAX_MINUTES = 240
 _OWN_UNIT = re.compile(r"^kevward-apply(-[A-Za-z0-9_.-]+)?\.service$")
+#: self.update runs in a unit of this shape (12/5: truthgate protects
+#: /opt/kevward; only a unit bound to a ``self_update`` window may write there)
+SELF_UPDATE_UNIT = re.compile(r"^kevward-self-update-[A-Za-z0-9_.-]+\.service$")
 BIND_WAIT_S = 10.0
 POLL_S = 0.5
 
@@ -83,6 +86,16 @@ def _call(cfg, op: str, args: dict | None = None) -> dict:
 
 
 class ApplyWindow:
+    """A truthgate maintenance window of ``kind`` (``apply`` by default) for
+    the unit this process runs in."""
+
+    kind = "apply"
+    own_unit = _OWN_UNIT
+    own_units_text = ("the console's apply job or kevward-apply.service")
+    #: ``precondition_failed`` on open (truthgate stopped enforcing meanwhile):
+    #: refuse (apply), or go on without a window (self.update, as truthgate asked)
+    proceed_if_not_enforcing = False
+
     def __init__(self, cfg, *, minutes: int, unit: str | None, call=None,
                  sleep=time.sleep, monotonic=time.monotonic):
         self.cfg, self.minutes, self.unit = cfg, minutes, unit
@@ -102,7 +115,7 @@ class ApplyWindow:
 
     def _open_args(self, st: dict) -> dict:
         # The one place to add the console's authorisation when truthgate has it.
-        return {"kind": "apply", "minutes": self.minutes, "unit": self.unit,
+        return {"kind": self.kind, "minutes": self.minutes, "unit": self.unit,
                 "expected_policy_version": st.get("policy_version")}
 
     # --- public -----------------------------------------------------------------------
@@ -124,23 +137,25 @@ class ApplyWindow:
             return None
         m = st.get("maintenance")
         if not m:
-            if not self.unit or not _OWN_UNIT.match(self.unit):
+            if not self.unit or not self.own_unit.match(self.unit):
                 raise _Refuse("truthgate is in lockdown and no maintenance window is open; "
-                              "kevward opens one only for its own apply units (the console's "
-                              "apply job or kevward-apply.service), not for a login session "
-                              f"or another unit ({self.unit or 'none'}). Apply from the "
+                              f"kevward opens one only for its own {self.kind} units "
+                              f"({self.own_units_text}), not for a login session "
+                              f"or another unit ({self.unit or 'none'}). Run it from the "
                               "console")
             m = self._open(st)
-        if m.get("kind") != "apply":
+            if m is None:                    # stopped enforcing meanwhile: no window
+                return None
+        if m.get("kind") != self.kind:
             raise _Refuse(f"truthgate's open maintenance window is for {m.get('kind')!r}, "
-                          "not apply")
+                          f"not {self.kind}")
         if m.get("unit") and m.get("unit") != self.unit:
-            raise _Refuse(f"truthgate's apply window belongs to {m.get('unit')}, "
+            raise _Refuse(f"truthgate's {self.kind} window belongs to {m.get('unit')}, "
                           f"not this unit ({self.unit or 'unknown'})")
         self._wait_bound()
         return None
 
-    def _open(self, st: dict) -> dict:
+    def _open(self, st: dict) -> dict | None:
         for attempt in (1, 2):
             r = self._call("truthgate.maintenance.open", self._open_args(st))
             if r.get("ok"):
@@ -156,8 +171,12 @@ class ApplyWindow:
                     return st["maintenance"]
                 continue
             if code == "precondition_failed":
+                if self.proceed_if_not_enforcing:
+                    self.info = {"opened_by": None, "unit": self.unit,
+                                 "skipped": "truthgate is not enforcing"}
+                    return None
                 raise _Refuse("truthgate left lockdown while kevward was opening a "
-                              "window; run apply again")
+                              f"window; run {self.kind} again")
             raise _Refuse("truthgate refused to open a maintenance window ("
                           f"{code}: {str(r.get('error') or '')[:200]})")
         raise _Refuse("truthgate refused to open a maintenance window")
@@ -215,3 +234,15 @@ class ApplyWindow:
 
 class _Refuse(Exception):
     pass
+
+
+class SelfUpdateWindow(ApplyWindow):
+    """``kind: self_update`` (truthgate, 12/5): only a unit bound to such a
+    window may write /opt/kevward. Opened from the self.update unit; if
+    truthgate is not enforcing (``precondition_failed``) the update goes on
+    without one."""
+
+    kind = "self_update"
+    own_unit = SELF_UPDATE_UNIT
+    own_units_text = "the console's self.update unit, kevward-self-update-<id>.service"
+    proceed_if_not_enforcing = True

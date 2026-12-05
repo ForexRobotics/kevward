@@ -243,3 +243,48 @@ def test_job_with_nothing_to_install_opens_no_window(tmp_path, monkeypatch):
                     lock_path=tmp_path / "lock", redirect=False, reboot_pending=lambda: False,
                     window=lambda cfg, plan: window(tg))
     assert rc == 0 and tg.calls == []
+
+
+# --- self.update window (truthgate protects /opt/kevward, 12/5) --------------------------
+
+SU_UNIT = "kevward-self-update-20261205T060000Z-abc123.service"
+
+
+def su_window(tg, unit=SU_UNIT):
+    clock = {"t": 0.0}
+
+    def sleep(s):
+        clock["t"] += s
+    return tw.SelfUpdateWindow(Config(), minutes=9, unit=unit, call=tg, sleep=sleep,
+                               monotonic=lambda: clock["t"])
+
+
+def test_self_update_window_opens_kind_self_update():
+    tg = FakeTruthgate(mode="lockdown")
+    w = su_window(tg)
+    assert w.acquire() is None and w.opened
+    assert tg.calls[1] == ("truthgate.maintenance.open",
+                           {"kind": "self_update", "minutes": 9, "unit": SU_UNIT,
+                            "expected_policy_version": 42})
+    w.release()
+    assert tg.ops()[-1] == "maintenance.close"
+
+
+def test_self_update_goes_on_without_window_when_not_enforcing():
+    tg = FakeTruthgate(mode="lockdown", open_code="precondition_failed")
+    w = su_window(tg)
+    assert w.acquire() is None and not w.opened
+    assert w.info["skipped"] == "truthgate is not enforcing"
+    assert su_window(FakeTruthgate(mode="audit")).acquire() is None
+
+
+def test_self_update_only_from_its_own_unit():
+    assert "self_update units" in su_window(FakeTruthgate(), unit=UNIT).acquire()
+    assert "login session" in su_window(FakeTruthgate(), unit="session-3.scope").acquire()
+    # an apply window open elsewhere is not ours
+    tg = FakeTruthgate(maintenance={"kind": "apply", "unit": None, "bound": False})
+    assert "'apply', not self_update" in su_window(tg).acquire()
+
+
+def test_apply_still_refuses_on_precondition_failed():
+    assert "run apply again" in window(FakeTruthgate(open_code="precondition_failed")).acquire()

@@ -292,7 +292,8 @@ def _pip_tail(text: str, n: int = 40) -> str:
 
 def op_self_update(cfg: Config, args: dict, *, changes_file: Path, client: str,
                    now: datetime, runner=None, prefix: Path | None = None,
-                   lock_path: Path | None = None) -> dict:
+                   lock_path: Path | None = None, config_path: Path | None = None,
+                   in_unit: bool | None = None) -> dict:
     """pip install kevward==<version> into the /opt/kevward venv (#190)."""
     from .util import run as _run
 
@@ -321,6 +322,51 @@ def op_self_update(cfg: Config, args: dict, *, changes_file: Path, client: str,
                                              "LANG": "C.UTF-8", "HOME": "/root"})
         return {"old": old, "new": old, "downgrade": False, "unchanged": True,
                 "duration_s": 0.0, "pip_tail": "", "post": post}
+    if in_unit is None:
+        in_unit = _truthgate_present(cfg)
+    if in_unit:
+        # truthgate protects /opt/kevward (12/5): only a unit bound to a
+        # self_update window may write it, so the update runs in its own unit,
+        # which opens that window itself (tgwindow.SelfUpdateWindow).
+        res = _install_in_unit(want, config_path=config_path, runner=runner)
+    else:
+        res = install_release(want, runner=runner, prefix=prefix, lock_path=lock_path)
+    out, duration, post = res.pop("_out", ""), res["duration_s"], res["post"]
+    downgrade = _vtuple(want) < _vtuple(old)
+    record = {"time": now.isoformat(timespec="seconds"), "client": client,
+              "kind": "self.update", "old": old, "new": want, "downgrade": downgrade}
+    try:
+        changes_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(changes_file, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(stamp(record), ensure_ascii=False) + "\n")
+    except OSError:
+        pass  # syslog still has it
+    result = {"old": old, "new": want, "downgrade": downgrade, "duration_s": duration,
+              "pip_tail": res.get("pip_tail") or _pip_tail(out), "post": post}
+    for k in ("window", "unit"):              # the self.update unit and its window
+        if k in res:
+            result[k] = res[k]
+    return result
+
+
+def _truthgate_present(cfg: Config) -> bool:
+    try:
+        from .updaters import truthgate_status
+
+        return bool(truthgate_status(cfg).get("installed"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def install_release(want: str, *, runner=None, prefix: Path | None = None,
+                    lock_path: Path | None = None) -> dict:
+    """pip install kevward==want into the venv, check it, byte-compile, run
+    its ``setup --refresh``. Raises GateError. Used in-process, or inside the
+    self.update unit (``kevward self-update-run``)."""
+    from .util import run as _run
+
+    runner = runner or _run
+    prefix = prefix or VENV_PREFIX
     import fcntl
 
     lock_path = lock_path or UPDATE_LOCK
@@ -361,17 +407,44 @@ def op_self_update(cfg: Config, args: dict, *, changes_file: Path, client: str,
                timeout=120, env=env, clean_env=True)
         duration = round(time.monotonic() - t0, 1)
         post = _post_update(runner, prefix, env)
-    downgrade = _vtuple(want) < _vtuple(old)
-    record = {"time": now.isoformat(timespec="seconds"), "client": client,
-              "kind": "self.update", "old": old, "new": want, "downgrade": downgrade}
+    return {"duration_s": duration, "pip_tail": _pip_tail(out), "post": post, "_out": out}
+
+
+SELF_UPDATE_WAIT_S = UPDATE_TIMEOUT_S + 120 + 60    # pip + compileall/refresh + window
+
+
+def _install_in_unit(want: str, *, config_path: Path | None, runner=None) -> dict:
+    """Run ``kevward self-update-run`` in a transient unit and wait for it."""
+    import secrets
+
+    from .gate_apply import _launcher_exe
+    from .util import run as _run
+
+    runner = runner or _run
+    unit = (f"kevward-self-update-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
+            f"-{secrets.token_hex(3)}.service")
+    argv = ["systemd-run", f"--unit={unit}", "--collect", "--quiet", "--wait", "--pipe",
+            "--description=kevward self.update (ssh-gate)", _launcher_exe(),
+            "self-update-run", "--version", want]
+    if config_path:
+        argv += ["-c", str(config_path)]
+    r = runner(argv, timeout=SELF_UPDATE_WAIT_S + 30)
+    line = next((ln for ln in reversed((r.out or "").splitlines())
+                 if ln.strip().startswith("{")), "")
     try:
-        changes_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(changes_file, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(stamp(record), ensure_ascii=False) + "\n")
-    except OSError:
-        pass  # syslog still has it
-    return {"old": old, "new": want, "downgrade": downgrade, "duration_s": duration,
-            "pip_tail": _pip_tail(out), "post": post}
+        doc = json.loads(line)
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict):
+        raise GateError("internal", f"self.update unit {unit} failed (rc {r.rc}): "
+                        + ((r.err or r.out or "").strip()[-200:] or "no output"))
+    if not doc.get("ok"):
+        raise GateError(doc.get("code") or "internal", str(doc.get("error") or "failed"))
+    data = dict(doc.get("data") or {})
+    data.setdefault("window", None)
+    data["unit"] = unit
+    return data
+
 
 
 def _post_update(runner, prefix: Path, env: dict) -> dict:
@@ -653,7 +726,7 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
             return ok(schema())
         if op == "self.update":
             return ok(op_self_update(cfg, args, changes_file=changes_file, client=client,
-                                     now=now, **(update_opts or {})))
+                                     now=now, config_path=path, **(update_opts or {})))
         if op in ("plan", "apply.start", "job.get"):
             return ok(_apply_ops(op, cfg, args, path=path, changes_file=changes_file,
                                  client=client, now=now, opts=op_opts or {}))

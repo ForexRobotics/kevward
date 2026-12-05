@@ -99,4 +99,12 @@ def selfpaths(environ=None, prefix: Path | None = None) -> dict:
             "timer_service": "kevward-apply.service",
             "report_service": "kevward-report.service",
         },
+        # self.update runs in a unit of this shape and binds a kind
+        # "self_update" window to it (truthgate protects /opt/kevward, 12/5)
+        "self_update_units": {
+            "transient_prefix": "kevward-self-update-",
+            "transient_pattern": r"^kevward-self-update-[A-Za-z0-9_.-]+\.service$",
+            "transient_exec": f"{launcher} self-update-run --version <version> "
+                              "[-c <config>]",
+        },
     }

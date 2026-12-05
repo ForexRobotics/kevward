@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **ssh-gate self.update inside truthgate's `self_update` window.** truthgate
+  now protects `/opt/kevward` (12/5): in lockdown only a unit bound to a
+  `kind: "self_update"` window may write there, so pip running inside the
+  ssh-gate process would be stopped. When truthgate is installed, self.update
+  now runs in a transient unit (`kevward-self-update-<id>.service`, via
+  `systemd-run --wait --pipe`), which opens the window for itself
+  (`truthgate.maintenance.open` with `kind`, `unit`, `minutes`), waits for
+  `bound`, runs pip + compileall + `setup --refresh`, and closes it, as apply
+  does (#300). Not enforcing (`precondition_failed`) → it goes on without a
+  window. The response adds `unit` and `window`; hosts without truthgate keep
+  updating in-process as before. `gate.selfpaths` lists the unit shape under
+  `self_update_units`.
+
 ## 0.28.1
 
 - **report: a new ssh-gate source that exempts itself is no longer silenced.**
