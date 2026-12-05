@@ -204,6 +204,11 @@ def test_report_finding_low():
     assert fs[0].severity == Severity.LOW
     assert f"set to {OFFICE_NEW} (replacing {OFFICE_OLD})" in fs[0].title
     assert "(key console-operate)" in fs[0].title
+    # no previous slot value: say so, so hosts that never had one read clearly
+    fs = gate_change_findings([{"time": NOW.isoformat(), "client": OFFICE_NEW,
+                                "kind": "client.exempt", "address": OFFICE_NEW,
+                                "replaced": None}])
+    assert f"set to {OFFICE_NEW} (new; no previous slot exemption) via" in fs[0].title
 
 
 def test_known_only_when_ignoreip_defined(env):

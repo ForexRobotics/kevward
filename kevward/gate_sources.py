@@ -64,11 +64,12 @@ def _f2b_files(f2b: Path) -> list[Path]:
     return [p for p in out if p.is_file()]
 
 
-def fail2ban_ignoreip(f2b: Path = F2B_DIR) -> list[str] | None:
+def fail2ban_ignoreip(f2b: Path = F2B_DIR, exclude: tuple[str, ...] = ()) -> list[str] | None:
     """The ``ignoreip`` tokens that apply to the sshd jail ([DEFAULT] and
     [sshd], files in fail2ban's order, later wins per section), or None when
-    fail2ban is not configured here. Interpolations are dropped."""
-    files = _f2b_files(f2b)
+    fail2ban is not configured here. Interpolations are dropped. Files named
+    in ``exclude`` are skipped (the console's own exemption slot, #283)."""
+    files = [p for p in _f2b_files(f2b) if p.name not in exclude]
     if not files:
         return None
     default = sshd = None
@@ -171,9 +172,19 @@ def seen_sources(records: list[dict]) -> set[str]:
             if r.get("client") and r.get("kind") not in _NOT_REMOTE}
 
 
-def new_source_findings(records: list[dict], now: datetime, is_known) -> list[Finding]:
+def _self_exempted(recs: list[dict], client: str) -> bool:
+    """Did this source set the console's fail2ban exemption to itself?"""
+    return any(r.get("kind") == "client.exempt" and r.get("address")
+               and matches(client, [r["address"]]) for r in recs)
+
+
+def new_source_findings(records: list[dict], now: datetime, is_known,
+                        exemptions: list[str] | None = None) -> list[Finding]:
     """MEDIUM per source whose first operation is less than NEW_SOURCE_DAYS
-    old and which ``is_known(address)`` does not trust. Pure."""
+    old and which ``is_known(address)`` does not trust; HIGH when it also set
+    the console's fail2ban exemption to itself, which is what a stolen key
+    would do first (2026-12-05). ``exemptions``: the addresses fail2ban
+    already ignores, listed in the detail. Pure."""
     first: dict[str, datetime] = {}
     ops: dict[str, list[dict]] = {}
     for r in records:
@@ -195,26 +206,41 @@ def new_source_findings(records: list[dict], now: datetime, is_known) -> list[Fi
                 kinds.append(k)
         keys = sorted({r["key"] for r in recs if r.get("key")})
         key = f" (key {', '.join(keys)})" if keys else ""
+        selfx = _self_exempted(recs, c)
+        others = [a for a in (exemptions or []) if a != c and not a.startswith(("127.", "::1"))]
         out.append(Finding(
-            service="kevward", kind=FindingKind.CONFIG, severity=Severity.MEDIUM,
-            title=f"NEW source: {', '.join(kinds)} via ssh-gate from {c}{key}",
+            service="kevward", kind=FindingKind.CONFIG,
+            severity=Severity.HIGH if selfx else Severity.MEDIUM,
+            title=(f"NEW source: {', '.join(kinds)} via ssh-gate from {c}{key}"
+                   + (", and it exempted itself from fail2ban" if selfx else "")),
             detail=(f"First operation from {c} at {t0.isoformat(timespec='seconds')}; "
                     f"{len(recs)} operation(s) since. This address is not in fail2ban's "
-                    "ignoreip, kevward's firewall allowlist or [ssh_gate] known_sources, "
-                    "and had not been used before. If it was you (another network), add "
-                    "it to [ssh_gate] known_sources or ignore this; shown for "
-                    f"{NEW_SOURCE_DAYS} days. If not, revoke the console's operate key.")))
+                    "ignoreip (apart from the console's own exemption slot), kevward's "
+                    "firewall allowlist or [ssh_gate] known_sources, and had not been "
+                    "used before. "
+                    + ("It set the console's fail2ban exemption to its own address, which "
+                       "is also what someone with a stolen key would do first. "
+                       if selfx else "")
+                    + (f"fail2ban already ignores: {', '.join(others)}. " if others else "")
+                    + "If it was you (another network), add it to [ssh_gate] known_sources "
+                    f"or ignore this; shown for {NEW_SOURCE_DAYS} days. If not, revoke the "
+                    "console's operate key.")))
     return out
 
 
 def host_new_source_findings(cfg, changes_file: Path, now: datetime | None = None,
                              *, f2b=_READ, fw_allow=_READ) -> list[Finding]:
     now = now or datetime.now(timezone.utc)
+    from .exempt import SLOT_CONF_NAME
+
     records = all_changes(changes_file)
-    f2b = fail2ban_ignoreip() if f2b is _READ else f2b
+    # The console's own exemption slot is not a reason to trust an address:
+    # the console sets it to the caller, so a new source would whitelist
+    # itself and silence this very finding (2026-12-05).
+    f2b = fail2ban_ignoreip(exclude=(SLOT_CONF_NAME,)) if f2b is _READ else f2b
     fw_allow = firewall_allow(cfg) if fw_allow is _READ else fw_allow
 
     def known(addr: str) -> bool:
         return (matches(addr, cfg.ssh_gate.known_sources) or matches(addr, f2b or [])
                 or matches(addr, fw_allow or []))
-    return new_source_findings(records, now, known)
+    return new_source_findings(records, now, known, exemptions=f2b)
