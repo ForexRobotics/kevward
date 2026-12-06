@@ -31,6 +31,11 @@ dependencies = [
   'tomli; python_version < "3.11"',
 ]
 
+[project.optional-dependencies]
+# Signed policies (#361): composite ML-DSA-65 + Ed25519 verification.
+# `pip install "kevward[policy]"`; without it policy.apply is refused.
+policy = ["cryptography>=48"]
+
 [project.urls]
 Homepage = "https://github.com/ForexRobotics/kevward"
 Issues = "https://github.com/ForexRobotics/kevward/issues"

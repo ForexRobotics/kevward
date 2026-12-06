@@ -112,7 +112,7 @@ def relay(raw: bytes, role: str, cfg, *, client: str, key: str | None,
 
 def capabilities(role: str, cfg, ops: list[str], *, client: str, key: str | None,
                  runner=None, check=None, changes_file=None, client_status=None,
-                 pqc_opts=None, pqc_status_opts=None) -> dict:
+                 pqc_opts=None, pqc_status_opts=None, policy_opts=None) -> dict:
     """``gate.capabilities``: kevward's ops for this role, and truthgate's
     capabilities when it is installed and answers in time (else omitted)."""
     from . import __version__
@@ -140,6 +140,12 @@ def capabilities(role: str, cfg, ops: list[str], *, client: str, key: str | None
         pass
     out = {"protocol": PROTOCOL, "role": role, "gate_user": gate_user(),
            "products": products}
+    try:   # #361: signed policy: trust anchor, last serial, where each key comes from
+        from .policy import capability as policy_cap
+
+        out["policy"] = policy_cap(cfg, **(policy_opts or {}))
+    except Exception:  # noqa: BLE001 - never break the first call of a connection
+        pass
     try:   # #359: may the console install PQC Compass here (even before it is)?
         from .gate_pqc import install_status
 

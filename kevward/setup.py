@@ -77,6 +77,7 @@ class Env:
     now: datetime | None = None
     is_root: object = None
     state_dir: Path = Path("/var/lib/kevward")
+    signing_supported: object = None    # () -> bool; default signing.supported
 
     def user(self, name: str) -> tuple[int, int, Path]:
         if self.lookup_user:
@@ -349,6 +350,75 @@ def step_config(env: Env, plan: Plan, settings: list[tuple[str, str]], dry_run: 
     validate_candidate(path, text)
     backup = replace_config(path, raw, text, now)
     plan.actions[-1]["backup"] = str(backup) if backup else None
+
+
+def step_signing(env: Env, plan: Plan, *, add: list[str], remove: str | None,
+                 fleet: str | None, clear_policy: bool, dry_run: bool) -> dict:
+    """The signed-policy trust anchor (#361): who may sign, which fleet this
+    host belongs to, kevward's host id; ``--clear-policy`` removes the
+    applied policy (the serial is kept, so an old policy cannot come back)."""
+    from . import policy as pol
+    from . import signing as sg
+
+    for fp in add:
+        if not sg.FINGERPRINT.fullmatch(fp):
+            raise GateError("bad_request", f"not a fingerprint (sha256:<64 hex>): {fp!r}")
+    if remove not in (None, "all") and not sg.FINGERPRINT.fullmatch(remove):
+        raise GateError("bad_request", f"not a fingerprint (sha256:<64 hex>): {remove!r}")
+    if fleet is not None and not sg.FLEET.fullmatch(fleet):
+        raise GateError("bad_request", f"fleet must look like fr-<16 of a-z0-9>: {fleet!r}")
+    path = env.etc / "kevward" / "signing.toml"
+    cur = pol.read_signing(path)
+    signers = list(cur["signers"])
+    if remove == "all":
+        signers = []
+    elif remove:
+        signers = [s for s in signers if s != remove]
+    for fp in add:
+        if fp not in signers:
+            signers.append(fp)
+    new_fleet = fleet if fleet is not None else cur["fleet"]
+    if add or remove or fleet is not None:
+        if signers == cur["signers"] and new_fleet == cur["fleet"]:
+            plan.add("signing", path, "unchanged", signers=signers, fleet=new_fleet)
+        else:
+            plan.add("signing", path, "update" if path.exists() else "create",
+                     signers=signers, fleet=new_fleet)
+            if not dry_run:
+                pol.write_signing(new_fleet, signers, path)
+    if add and not (env.signing_supported or sg.supported)():
+        # verification needs cryptography>=48 in kevward's own venv (the
+        # admin path may install it; ssh-gate never does)
+        req = "cryptography>=48"
+        plan.add("package", env.prefix / "bin" / "python", "install", requirement=req)
+        if not dry_run:
+            from .ssh_gate import INDEX_URL
+            from .util import run as _run
+
+            r = (env.runner or _run)([str(env.prefix / "bin" / "python"), "-I", "-m", "pip",
+                                      "install", "--isolated", "--no-input",
+                                      "--disable-pip-version-check", "--index-url",
+                                      INDEX_URL, req], timeout=600)
+            if r.rc != 0:
+                raise GateError("internal", "pip install cryptography failed: "
+                                + ((r.err or r.out or "").strip()[-300:] or f"exit {r.rc}"))
+            plan.actions[-1]["action"] = "create"
+    hid_path = env.state_dir / "host-id"
+    hid = pol.host_id(hid_path)
+    if add and hid is None:
+        plan.add("host_id", hid_path, "create")
+        if not dry_run:
+            hid = pol.host_id(hid_path, create=True)
+    if clear_policy:
+        pf = env.etc / "kevward" / "policy.toml"
+        if pf.exists():
+            plan.add("policy", pf, "remove")
+            if not dry_run:
+                pf.unlink()
+        else:
+            plan.add("policy", pf, "unchanged")
+    return {"trusted_signers": signers, "fleet": new_fleet, "host_id": hid,
+            "accepting": bool(signers) and bool(new_fleet)}
 
 
 PQC_VENV_PACKAGE = "python3-venv"
@@ -662,6 +732,8 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
           fail2ban_ignore: list[str] | None = None, refresh: bool = False,
           self_update: bool = False, allow_reboot: bool = False,
           pqc_install: bool | None = None,
+          trusted_signers: list[str] | None = None, no_trusted_signer: str | None = None,
+          fleet: str | None = None, clear_policy: bool = False,
           timer_at: str | None = None, timer_jitter: str | None = None,
           check_firewall: bool = True, key_prefix: str = KEY_PREFIX,
           dry_run: bool = False, env: Env | None = None) -> dict:
@@ -676,10 +748,12 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
     if console_user and not _USER.match(console_user):
         raise GateError("bad_request", f"invalid user name: {console_user!r}")
     if not (read_key or operate_key or ssh_gate or timer or fail2ban_ignore or refresh
-            or self_update or allow_reboot or pqc_install is not None):
+            or self_update or allow_reboot or pqc_install is not None
+            or trusted_signers or no_trusted_signer or fleet is not None or clear_policy):
         raise GateError("bad_request", "nothing to do: give --read-key, --operate-key, "
                         "--ssh-gate, --self-update, --allow-reboot, --allow-pqc-install, "
-                        "--no-allow-pqc-install, --timer, "
+                        "--no-allow-pqc-install, --trusted-signer, --fleet, "
+                        "--clear-policy, --timer, "
                         "--fail2ban-ignore or --refresh")
     if not dry_run and not is_root():
         raise GateError("forbidden", "kevward setup must run as root (sudo)")
@@ -706,6 +780,11 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
     # console's keys still work the old way and nothing points at a gate
     # that is not ready.
     try:
+        signing = None
+        if trusted_signers or no_trusted_signer or fleet is not None or clear_policy:
+            signing = step_signing(env, plan, add=trusted_signers or [],
+                                   remove=no_trusted_signer, fleet=fleet,
+                                   clear_policy=clear_policy, dry_run=dry_run)
         if pqc_install:
             step_pqc_deps(env, plan, dry_run)
         if settings:
@@ -733,6 +812,8 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
     if changed and not dry_run:
         _record(env, now, changed)
     out = {"dry_run": dry_run, "changed": bool(changed), "actions": plan.actions}
+    if signing is not None:
+        out["signing"] = signing
     if pqc_install is not None:
         # what the console checks (#359); in a dry run, what it would be
         deps = next((a for a in plan.actions if a["kind"] == "pqc_deps"), None)
