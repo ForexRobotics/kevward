@@ -182,7 +182,7 @@ It is absent when pqc-compass is not installed or its path is not safe.
 
 | op | role | args | result |
 |---|---|---|---|
-| `pqc.report` | read | `date`: `"latest"` (default) or `"YYYY-MM-DD"` | `{format:"json", date, path, sha256, mtime, content, dates, last_run}`; `content` is pqc-compass's plan JSON unchanged; `dates` newest first |
+| `pqc.report` | read | `date`: `"latest"` (default) or `"YYYY-MM-DD"` | `{format:"json", date, path, sha256, mtime, content, dates, last_run, plan, generated, error}`; `content` (= `plan`) is pqc-compass's plan JSON unchanged; `dates` newest first; `error` is the last run's error when it failed (`content` is then the last good result) |
 | `pqc.install` | operate | `version` (`"0.6.0"`) | `{old, new, created, duration_s, pip_tail, refresh}` |
 | `pqc.uninstall` | operate | `purge` (bool, default false) | `{removed, prefix, purged}` |
 | `pqc.refresh` | operate | — | `{started, unit, running, previous_run}` |

@@ -72,10 +72,15 @@ def op_report(cfg, args: dict, *, state_dir: Path = pqc.STATE_DIR, checker=None)
         content = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise GateError("internal", f"{p} is not valid JSON") from None
+    last = pqc.last_run(state_dir)
+    gen = content.get("generated") if isinstance(content, dict) else None
     return {"format": "json", "date": want, "path": str(p), "sha256": _sha(raw),
             "mtime": datetime.fromtimestamp(mtime, timezone.utc).isoformat(timespec="seconds"),
-            "content": content, "dates": pqc.days(state_dir),
-            "last_run": pqc.last_run(state_dir)}
+            "content": content, "dates": pqc.days(state_dir), "last_run": last,
+            # FR Security Centre's first reader (2026-12-06) reads data.plan,
+            # data.generated and data.error: the same plan, not a copy of the file
+            "plan": content, "generated": gen,
+            "error": (last or {}).get("error") if last and last.get("ok") is False else None}
 
 
 # --- pqc.install / pqc.uninstall (operate) ------------------------------------

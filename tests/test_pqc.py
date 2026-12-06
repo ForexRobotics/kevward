@@ -248,6 +248,11 @@ def test_pqc_report(tmp_path):
     assert d["format"] == "json" and d["date"] == "latest" and len(d["sha256"]) == 64
     assert d["content"]["tool"]["version"] == "0.6.0"
     assert d["dates"] == ["2026-12-07", "2026-12-06"]
+    assert d["plan"] == d["content"] and d["generated"] == "2026-12-07T07:03:12+00:00"
+    assert d["error"] is None
+    (st / "last-run.json").write_text(json.dumps({"ok": False, "error": "timed out"}))
+    r = _gate(tmp_path, {"op": "pqc.report", "args": {}}, pqc_opts=opts)
+    assert r["data"]["error"] == "timed out" and r["data"]["plan"]["tool"]
     r = _gate(tmp_path, {"op": "pqc.report", "args": {"date": "2026-12-06"}}, pqc_opts=opts)
     assert r["data"]["content"]["generated"] == "d6"
     r = _gate(tmp_path, {"op": "pqc.report", "args": {"date": "2026-12-01"}}, pqc_opts=opts)
