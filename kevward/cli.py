@@ -334,7 +334,8 @@ def cmd_setup(args) -> int:
                          operate_key=args.operate_key, ssh_gate=args.ssh_gate,
                          timer=args.timer, fail2ban_ignore=args.fail2ban_ignore,
                          refresh=args.refresh, self_update=args.self_update,
-                         allow_reboot=args.allow_reboot, key_prefix=args.key_name_prefix,
+                         allow_reboot=args.allow_reboot, pqc_install=args.pqc_install,
+                         key_prefix=args.key_name_prefix,
                          dry_run=args.dry_run)
         resp = ok(data)
     except GateError as e:
@@ -353,6 +354,11 @@ def cmd_setup(args) -> int:
             print(f"  {verb:13} {a['kind']:16} {a['path']}")
             for ln in a.get("lines", []):
                 print(f"      {ln}")
+        if "pqc_remote_install" in d:
+            print(f"  PQC Compass install from the console: "
+                  f"{'allowed' if d['pqc_remote_install'] else 'not allowed'}"
+                  + (f" ({d['pqc_reason']})" if d["pqc_remote_install"] and d["pqc_reason"]
+                     else ""))
     else:
         print(f"error ({resp['code']}): {resp['error']}", file=sys.stderr)
     return 0 if resp["ok"] else 2
@@ -986,6 +992,13 @@ def build_parser() -> argparse.ArgumentParser:
                     help="set [ssh_gate] self_update = true (console may update kevward)")
     su.add_argument("--allow-reboot", action="store_true",
                     help="set [policy] allow_reboot = true (console may schedule reboots)")
+    pq_allow = su.add_mutually_exclusive_group()
+    pq_allow.add_argument("--allow-pqc-install", dest="pqc_install", action="store_const",
+                          const=True, default=None,
+                          help="set [pqc] remote_install = true (console may install PQC "
+                               "Compass) and apt-install python3-venv if missing (#359)")
+    pq_allow.add_argument("--no-allow-pqc-install", dest="pqc_install", action="store_const",
+                          const=False, help="set [pqc] remote_install = false")
     su.add_argument("--key-name-prefix", default="console", metavar="NAME",
                     help="keys are named NAME-read / NAME-operate in their forced "
                          "command and the change log (default: console, #223)")

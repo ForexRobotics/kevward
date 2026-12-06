@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **`kevward setup --allow-pqc-install` (#359).** The console's admin login can
+  allow PQC Compass installs: sets `[pqc] remote_install = true` and
+  apt-installs `python3-venv` when missing (Python below 3.10: reported
+  `unsupported`). `--no-allow-pqc-install` revokes. `--json` carries
+  `pqc_remote_install`, `pqc_installable`, `pqc_reason`. The key stays
+  unwritable through the gate.
+- `gate.capabilities` gains a top-level `pqc` {`remote_install`,
+  `installable`, `reason`}, also before PQC Compass is installed.
+- `pqc.install`'s `forbidden` message names `kevward setup --allow-pqc-install`.
+
 ## 0.30.0
 
 - **PQC Compass integration (#356).** kevward installs, runs and serves
