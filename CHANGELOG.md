@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.29.2
 
 - **firewall: the evidence blocklist no longer expires all at once.** On
   2026-12-05 three hosts' evidence blocklists were empty: the boot unit had
