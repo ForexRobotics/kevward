@@ -39,6 +39,10 @@ Other keys of a finding (apt details) may be present.
 | `config_warnings` | list of string | no |
 | `services` | list of {`service`, `present`, `version`, `findings`, `actions`, `error`, `reboot_required`} | no |
 | `attackers` | object (fail2ban, sshd, firewall state, `trends` with `--trends`) | yes |
+| `attackers.firewall_refresh` | {`added`, `refreshed`, `persisted`, `errors`}: the daily blocklist top-up (#351) | yes (did not run) |
+| `attackers.firewall_expiry` | {`entries`, `earliest`, `within_1d`, `within_7d`}: when evidence blocklist entries run out (#353) | yes |
+| `attackers.firewall_saved_at` | ISO time `/etc/kevward/firewall.nft` was last written (#353) | yes |
+| `attackers.fail2ban.sshd.bantime` / `findtime` / `maxretry` | int, seconds / seconds / count; absent when unreadable (#353) | absent |
 | `audit` | list of Finding | yes (no `--audit`) |
 | `audit_allowed_outbound`, `audit_allowed_forced` | object rule → count | no |
 | `audit_allowed_running` | object rule → bool (#335): for `allowed_outbound` rules that matched no connection, whether a process of that name is running; rules for any process (`*`) are left out | no |

@@ -61,6 +61,20 @@ def jails_status() -> dict[str, dict]:
     return out
 
 
+def jail_settings(jail: str = "sshd") -> dict:
+    """bantime / findtime / maxretry of a jail (seconds / count), {} without
+    fail2ban-client + root. Shows why "banned now: 0" (a 10-minute bantime)."""
+    out: dict = {}
+    if not (have("fail2ban-client") and is_root()):
+        return out
+    for key in ("bantime", "findtime", "maxretry"):
+        r = run(["fail2ban-client", "get", jail, key], timeout=10)
+        v = (r.out or "").strip().splitlines()[-1:] if r.ok else []
+        if v and v[0].strip().lstrip("-").isdigit():
+            out[key] = int(v[0].strip())
+    return out
+
+
 def currently_banned() -> dict[str, list[str]]:
     """{jail: [ip, ...]} of IPs banned right now. Needs fail2ban-client + root."""
     return {j: s["banned"] for j, s in jails_status().items()}
@@ -97,7 +111,8 @@ def collect() -> dict:
         "available": have("fail2ban-client"),
         # The sshd jail's own counters (#336): "0 banned now" with failures
         # counted is a working jail facing slow, spread-out attempts.
-        "sshd": None if sshd is None else {k: v for k, v in sshd.items() if k != "banned"},
+        "sshd": None if sshd is None else {**{k: v for k, v in sshd.items() if k != "banned"},
+                                           **jail_settings("sshd")},
         "live_by_jail": live,
         "live_total": live_total,
         "top_offenders": hist.most_common(50),

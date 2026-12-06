@@ -14,6 +14,13 @@
     refresh_daily = true`, the default; report.json `attackers.firewall_refresh`).
   - MEDIUM when the evidence blocklist emptied or more than halved since the
     previous report, or is empty while fail2ban has IPs banned.
+- **ssh-gate: `defense.status` (#353).** The console can show the blocklist and
+  fail2ban per host: set sizes, table state, when evidence entries expire,
+  when the ruleset was last saved, the daily top-up result, fail2ban bans now
+  and the sshd jail's `bantime` / `findtime` / `maxretry`. read answers from
+  the last report; `{"live": true}` (operate) reads now.
+- report.json `attackers` gains `firewall_expiry`, `firewall_saved_at` and
+  `fail2ban.sshd.bantime` / `findtime` / `maxretry`.
 
 ## 0.29.1
 

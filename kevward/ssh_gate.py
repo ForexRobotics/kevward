@@ -54,7 +54,7 @@ CHANGE_NOTICE_DAYS = 7
 ROLES = ("read", "operate")
 READ_OPS = ("version", "report.get", "config.get", "config.schema",
             "reboot.status", "schedule.status", "plan", "job.get", "gate.capabilities",
-            "gate.selfpaths")
+            "gate.selfpaths", "defense.status")
 OPERATE_OPS = READ_OPS + ("config.set", "self.update", "reboot.schedule", "reboot.cancel",
                           "schedule.install", "apply.start", "report.refresh",
                           "client.exempt", "client.exempt_clear")
@@ -476,6 +476,66 @@ def _post_update(runner, prefix: Path, env: dict) -> dict:
             "error": (err or (r.err or r.out or f"exit {r.rc}").strip())[:300]}
 
 
+def defense_view(att: dict) -> dict:
+    """The firewall / fail2ban part of a report's ``attackers`` (#353). Pure."""
+    att = att or {}
+    f2b = att.get("fail2ban") or {}
+    return {
+        "firewall": {
+            "state": att.get("firewall_state"),
+            "sizes": att.get("firewall_sizes"),
+            "expiry": att.get("firewall_expiry"),
+            "drops": att.get("firewall"),
+            "drops_since": att.get("firewall_since"),
+            "saved_at": att.get("firewall_saved_at"),
+            "refresh": att.get("firewall_refresh"),
+        },
+        "fail2ban": {
+            "available": f2b.get("available"),
+            "banned_now": f2b.get("live_total"),
+            "banned_by_jail": {j: len(v) for j, v in (f2b.get("live_by_jail") or {}).items()},
+            "sshd": f2b.get("sshd"),
+        },
+    }
+
+
+def op_defense_status(cfg: Config, args: dict, role: str, *, live=None) -> dict:
+    """``defense.status`` (#353): kevward's blocklist and fail2ban at a glance.
+    read: from the last report (written by root each morning / report.refresh).
+    operate with ``{"live": true}``: read now (root)."""
+    want_live = bool(args.get("live"))
+    if want_live and role != "operate":
+        raise GateError("forbidden", "live defense.status needs the operate role")
+    if want_live:
+        from . import firewall as fw
+        from .integrations import fail2ban
+
+        att = (live or (lambda: {
+            "firewall_state": fw.table_state(),
+            "firewall_sizes": fw.set_sizes(),
+            "firewall_expiry": fw.evidence_expiry(),
+            "firewall": {k: list(v) for k, v in fw.drop_counters().items()},
+            "firewall_since": fw.counters_since(),
+            "firewall_saved_at": fw.saved_at(),
+            "fail2ban": fail2ban.collect(),
+        }))()
+        view = defense_view(att)
+        view["source"] = "live"
+        view["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        return view
+    p = cfg.report_dir / "report.json"
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise GateError("not_found", f"no report yet ({p})") from None
+    except (OSError, ValueError) as e:
+        raise GateError("internal", f"cannot read {p}: {e}") from None
+    view = defense_view(doc.get("attackers") or {})
+    view["source"] = "report"
+    view["generated_at"] = doc.get("generated_at")
+    return view
+
+
 def op_report_get(cfg: Config, args: dict) -> dict:
     from .reporting.i18n import SUPPORTED
 
@@ -731,6 +791,9 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
                                    client_status=o.get("client_status")))
         if op == "report.get":
             return ok(op_report_get(cfg, args))
+        if op == "defense.status":
+            return ok(op_defense_status(cfg, args, role, **(op_opts or {}).get(
+                "defense", {})))
         if op == "config.get":
             return ok(op_config_get(path))
         if op == "config.schema":
