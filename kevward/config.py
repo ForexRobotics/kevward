@@ -66,6 +66,11 @@ class FirewallConfig:
     block: list[str] = field(default_factory=list)
     # Install a systemd unit so the blocklist is re-applied on boot.
     persist: bool = True
+    # Top up the evidence blocklist with each daily report (new evidence added,
+    # entries still backed by evidence get a fresh TTL), on hosts where
+    # `firewall apply` has been used. Without it the whole list could expire
+    # at once 14 days after a reboot (2026-12-05).
+    refresh_daily: bool = True
     # In a multipass guest, never block the host's side of the NAT (the
     # default gateway), which `multipass shell/exec` come from (#251).
     allow_gateway: bool = True

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **firewall: the evidence blocklist no longer expires all at once.** On
+  2026-12-05 three hosts' evidence blocklists were empty: the boot unit had
+  reloaded the saved ruleset on 11-20, giving every entry the same 14-day
+  timer; `firewall apply` never refreshed entries already present, and nothing
+  ran it daily, so all of them expired on 12-04 and stayed gone.
+  - `firewall apply` now gives IPs still backed by evidence a fresh TTL
+    (delete + add in one nft transaction).
+  - Each daily report tops up the blocklist on hosts that use it: new evidence
+    added, present entries refreshed, ruleset saved (`[firewall]
+    refresh_daily = true`, the default; report.json `attackers.firewall_refresh`).
+  - MEDIUM when the evidence blocklist emptied or more than halved since the
+    previous report, or is empty while fail2ban has IPs banned.
+
 ## 0.29.1
 
 - **ssh-gate self.update: never run the bin/kevward it has just written.**

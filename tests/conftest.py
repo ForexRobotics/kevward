@@ -3,7 +3,7 @@
 
 import pytest
 
-from kevward import engine, firewall_watch
+from kevward import engine, firewall, firewall_watch
 from kevward.plugins import _apt
 
 
@@ -29,3 +29,5 @@ def _no_host_state(request, monkeypatch):
         monkeypatch.setattr(engine, "kevward_findings", lambda cfg, do_apply: ([], []))
         # nor look up this machine's kernel against Ubuntu's CVE data (#334)
         monkeypatch.setattr(firewall_watch, "host_findings", lambda: [])
+        # nor top up this machine's firewall from a report (2026-12-05)
+        monkeypatch.setattr(firewall, "top_up", lambda **k: None)
