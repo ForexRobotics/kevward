@@ -58,7 +58,8 @@ READ_OPS = ("version", "report.get", "config.get", "config.schema",
 OPERATE_OPS = READ_OPS + ("config.set", "self.update", "reboot.schedule", "reboot.cancel",
                           "schedule.install", "apply.start", "report.refresh",
                           "client.exempt", "client.exempt_clear",
-                          "pqc.install", "pqc.uninstall", "pqc.refresh")
+                          "pqc.install", "pqc.uninstall", "pqc.refresh",
+                          "policy.apply")
 
 # self.update (#190)
 SELF_UPDATE_SINCE = "0.17.0"     # default rollback floor: first release with the op
@@ -794,7 +795,21 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
                                    changes_file=changes_file,
                                    client_status=o.get("client_status"),
                                    pqc_opts=o.get("pqc_cap"),
-                                   pqc_status_opts=o.get("pqc_status")))
+                                   pqc_status_opts=o.get("pqc_status"),
+                                   policy_opts={"signing_file": path.parent / "signing.toml",
+                                                **o.get("policy_cap", {})}))
+        if op == "policy.apply":
+            from . import policy as pol
+
+            try:
+                return ok(pol.op_apply(cfg, args, req.get("signed"), now=now,
+                                       changes_file=changes_file, client=client,
+                                       signing_file=path.parent / "signing.toml",
+                                       policy_file=path.parent / "policy.toml",
+                                       **o.get("policy", {})))
+            except pol.PolicyError as e:
+                # truthgate's shape: code, then reason and its details (#361)
+                return {**fail(e.code, e.message), "reason": e.reason, **e.extra}
         if op == "report.get":
             return ok(op_report_get(cfg, args))
         if op == "defense.status":

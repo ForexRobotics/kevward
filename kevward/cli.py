@@ -335,6 +335,9 @@ def cmd_setup(args) -> int:
                          timer=args.timer, fail2ban_ignore=args.fail2ban_ignore,
                          refresh=args.refresh, self_update=args.self_update,
                          allow_reboot=args.allow_reboot, pqc_install=args.pqc_install,
+                         trusted_signers=args.trusted_signer,
+                         no_trusted_signer=args.no_trusted_signer, fleet=args.fleet,
+                         clear_policy=args.clear_policy,
                          key_prefix=args.key_name_prefix,
                          dry_run=args.dry_run)
         resp = ok(data)
@@ -354,6 +357,11 @@ def cmd_setup(args) -> int:
             print(f"  {verb:13} {a['kind']:16} {a['path']}")
             for ln in a.get("lines", []):
                 print(f"      {ln}")
+        if "signing" in d:
+            sgn = d["signing"]
+            print(f"  signed policies: {'accepted' if sgn['accepting'] else 'not accepted'}"
+                  f" (fleet {sgn['fleet'] or '-'}, {len(sgn['trusted_signers'])} signer(s),"
+                  f" host id {sgn['host_id'] or '-'})")
         if "pqc_remote_install" in d:
             print(f"  PQC Compass install from the console: "
                   f"{'allowed' if d['pqc_remote_install'] else 'not allowed'}"
@@ -999,6 +1007,16 @@ def build_parser() -> argparse.ArgumentParser:
                                "Compass) and apt-install python3-venv if missing (#359)")
     pq_allow.add_argument("--no-allow-pqc-install", dest="pqc_install", action="store_const",
                           const=False, help="set [pqc] remote_install = false")
+    su.add_argument("--trusted-signer", action="append", metavar="sha256:FP",
+                    help="trust this console signing key for signed policies "
+                         "(repeatable; #361)")
+    su.add_argument("--no-trusted-signer", nargs="?", const="all", metavar="sha256:FP",
+                    help="stop trusting this key (all keys without a value); the applied "
+                         "policy stays")
+    su.add_argument("--fleet", metavar="fr-ID",
+                    help="the console's fleet id this host accepts policies for")
+    su.add_argument("--clear-policy", action="store_true",
+                    help="remove the applied signed policy (/etc/kevward/policy.toml)")
     su.add_argument("--key-name-prefix", default="console", metavar="NAME",
                     help="keys are named NAME-read / NAME-operate in their forced "
                          "command and the change log (default: console, #223)")

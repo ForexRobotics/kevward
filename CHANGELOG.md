@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Signed policies (#361).** `kevward setup --trusted-signer sha256:… --fleet fr-…`
+  places the console's signing key once; ssh-gate `policy.apply` (operate +
+  composite ML-DSA-65 + Ed25519 signature, truthgate's format, ctx
+  `kevward/v1/policy`) then changes `reboot.allow`, `self_update.enabled`,
+  `pqc.remote_install`, `pqc.keep_days`, `report.lang` and (raise only) the
+  minimum versions on every host, written to `/etc/kevward/policy.toml` over
+  config.toml. Serial, validity period, fleet and host checks; `dry_run`
+  lists each key's current → new value. `gate.capabilities.policy` reports
+  serial, signer, host id and each key's source. Optional dependency
+  `kevward[policy]` (cryptography>=48).
 - **`kevward setup --allow-pqc-install` (#359).** The console's admin login can
   allow PQC Compass installs: sets `[pqc] remote_install = true` and
   apt-installs `python3-venv` when missing (Python below 3.10: reported
