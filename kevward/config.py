@@ -223,6 +223,52 @@ class SshGateConfig:
             raise ValueError("ssh_gate.min_version must look like 0.17.0")
 
 
+@dataclass
+class PqcConfig:
+    """PQC Compass (#356): kevward runs it each morning and serves its result.
+
+    It lives in its own venv (/opt/pqc-compass); kevward only runs it and
+    reads its JSON. Every key but ``keep_days`` is host-only: they change
+    what is scanned or what runs as root."""
+
+    # Run pqc-compass with each report when it is installed.
+    enabled: bool = True
+    # The pqc-compass to run. A path: never writable through the gate.
+    path: str = "/opt/pqc-compass/bin/pqc-compass"
+    # Allow ssh-gate's pqc.install / pqc.uninstall (pip as root). Off by default.
+    remote_install: bool = False
+    # Lowest version pqc.install may install.
+    min_version: str = "0.6.0"
+    # Stop a run after this many seconds (the previous result is kept).
+    timeout_s: int = 600
+    # Also probe these endpoints over the network (e.g. "example.com:443").
+    # Empty: local configuration only.
+    targets: list[str] = field(default_factory=list)
+    # Keep one result per day for this many days.
+    keep_days: int = 30
+
+    def __post_init__(self) -> None:
+        import re
+
+        if not isinstance(self.enabled, bool) or not isinstance(self.remote_install, bool):
+            raise ValueError("pqc.enabled / remote_install must be true or false")
+        if not isinstance(self.path, str) or not self.path.startswith("/"):
+            raise ValueError("pqc.path must be an absolute path")
+        if not re.fullmatch(r"\d+\.\d+\.\d+", str(self.min_version)):
+            raise ValueError("pqc.min_version must look like 0.6.0")
+        for name, lo, hi in (("timeout_s", 30, 7200), ("keep_days", 1, 3650)):
+            v = getattr(self, name)
+            if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+                raise ValueError(f"pqc.{name} must be {lo}-{hi}")
+        if not isinstance(self.targets, list):
+            raise ValueError("pqc.targets must be a list of host[:port] strings")
+        target = re.compile(r"(tls://|ssh://)?[A-Za-z0-9\[][A-Za-z0-9.:\[\]_-]{0,254}")
+        for t in self.targets:
+            # what pqc-compass takes as a target, never an option
+            if not isinstance(t, str) or not target.fullmatch(t):
+                raise ValueError(f"pqc.targets: not a host[:port]: {t!r}")
+
+
 # Table name -> settings dataclass, plus top-level scalar keys (#186).
 TOP_LEVEL_KEYS = ("report_dir",)
 
@@ -237,6 +283,7 @@ def _tables() -> dict[str, type]:
         "apt": AptConfig,
         "report": ReportConfig,
         "ssh_gate": SshGateConfig,
+        "pqc": PqcConfig,
     }
 
 
@@ -306,6 +353,7 @@ class Config:
     apt: AptConfig = field(default_factory=AptConfig)
     report: ReportConfig = field(default_factory=ReportConfig)
     ssh_gate: SshGateConfig = field(default_factory=SshGateConfig)
+    pqc: PqcConfig = field(default_factory=PqcConfig)
     report_dir: Path = Path("/var/log/kevward")
     # The file actually loaded (None = built-in defaults), for display (#105).
     source: Path | None = None
@@ -396,6 +444,10 @@ class Config:
         cfg.ssh_gate = SshGateConfig(
             **{k: v for k, v in sg.items() if k in SshGateConfig.__annotations__}
         )
+        pq = data.get("pqc", {})
+        if not isinstance(pq, dict):
+            pq = {}
+        cfg.pqc = PqcConfig(**{k: v for k, v in pq.items() if k in PqcConfig.__annotations__})
         if "report_dir" in data:
             cfg.report_dir = Path(data["report_dir"])
         return cfg

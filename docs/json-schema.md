@@ -49,6 +49,7 @@ Other keys of a finding (apt details) may be present.
 | `audit_recognised` | object product → sockets recognised as multipass / LXD plumbing | no |
 | `audit_rules` | object | no |
 | `apt_refresh` | object (`state`, `seconds`, `error`, `lists_updated_at`) | no |
+| `pqc` | PQC Compass summary (#356): {`run` (last run: `time`, `ok`, `error`, `duration_s`), `version`, `schema_version`, `generated`, `levels` {`L0`…`L3`}, `top_actions` [{`id`, `title`}] (≤ 3 `fix`), `deadlines` [{`id`, `title`, `count`, `earliest`?}], `progress` {`previous_generated`, `resolved`, `new`, `improved`} or null, `errors`}; `unsupported: true` (and no counts) for a pqc-compass schema other than 1 | yes (not installed / disabled) |
 
 ## `report.json` (written next to report.html; ssh-gate `report.get` `data`)
 

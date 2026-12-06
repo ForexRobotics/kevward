@@ -59,6 +59,8 @@ class RunResult:
     audit_rules: dict[str, int] = field(default_factory=dict)
     # Findings compared with the previous report (#325); None = no comparison.
     changes: dict | None = None
+    # PQC Compass summary (#356); None = not installed / disabled.
+    pqc: dict | None = None
 
     @property
     def reboot_required(self) -> bool:
@@ -102,6 +104,7 @@ class RunResult:
             "audit_recognised": self.audit_recognised,
             "audit_rules": self.audit_rules,
             "apt_refresh": self.apt_refresh,
+            "pqc": self.pqc,
         }
 
     def to_json(self, indent: int = 2) -> str:

@@ -163,6 +163,48 @@ kevward's own defences at a glance: the `inet kevward` blocklist and fail2ban.
   count, from `fail2ban-client get sshd …`; absent when unreadable;
   `bantime` `-1` = permanent.
 
+## PQC Compass: `pqc.*` (#356)
+
+When pqc-compass is installed at `[pqc] path` (default
+`/opt/pqc-compass/bin/pqc-compass`; root-owned, not group/world-writable),
+`gate.capabilities` adds:
+
+```json
+"pqc_compass": {"version": "0.6.0", "ops": ["pqc.report"], "schema_version": 1,
+                "last_run": "2026-12-07T07:03:12+00:00", "last_run_ok": true,
+                "enabled": true}
+```
+
+It is absent when pqc-compass is not installed or its path is not safe.
+`version` / `schema_version` come from the last saved result (or what
+`pqc.install` recorded); `gate.capabilities` never runs pqc-compass.
+`last_run` is `null` before the first run.
+
+| op | role | args | result |
+|---|---|---|---|
+| `pqc.report` | read | `date`: `"latest"` (default) or `"YYYY-MM-DD"` | `{format:"json", date, path, sha256, mtime, content, dates, last_run}`; `content` is pqc-compass's plan JSON unchanged; `dates` newest first |
+| `pqc.install` | operate | `version` (`"0.6.0"`) | `{old, new, created, duration_s, pip_tail, refresh}` |
+| `pqc.uninstall` | operate | `purge` (bool, default false) | `{removed, prefix, purged}` |
+| `pqc.refresh` | operate | — | `{started, unit, running, previous_run}` |
+
+- `pqc.report`: `not_installed` when pqc-compass is not there, `forbidden`
+  when its path is unsafe, `not_found` before the first run / for a day
+  without a result.
+- `pqc.install` / `pqc.uninstall` need `[pqc] remote_install = true` in the
+  host's config (`forbidden` otherwise). `pqc.install` creates the venv with
+  the system `python3 -m venv`, then `pip install --isolated pqc-compass==<version>`
+  from PyPI, checks the version, byte-compiles, makes the tree root-owned and
+  not group/world-writable, and starts a first run. Versions below
+  `[pqc] min_version` (0.6.0): `forbidden`. Python below 3.10, no
+  `python3-venv` (never apt-installed from here), or truthgate in lockdown:
+  `precondition_failed`. Not on PyPI: `not_found`. One at a time: `conflict`.
+- `pqc.refresh` starts `kevward pqc run` in a transient unit and returns at
+  once; poll `pqc.report` (`mtime` / `last_run`). A run already going:
+  `running: true`. Within `[ssh_gate] report_refresh_min_interval_s` of the
+  previous `pqc.refresh` / `pqc.install`: `conflict`.
+- The daily run happens inside `kevward report`; a failed or timed-out run
+  keeps the previous result and `last_run.ok` is `false` with `error`.
+
 ## Relay (kevward → truthgate)
 
 An op starting with `truthgate.` is not parsed by kevward:

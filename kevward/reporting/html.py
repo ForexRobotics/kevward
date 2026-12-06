@@ -328,6 +328,62 @@ def fw_drop_totals(fw: dict) -> dict[str, int] | None:
     return {"evidence": evidence, "cidr": cidr, "total": evidence + cidr}
 
 
+def _pqc_block(result: RunResult, t: Translator = _EN) -> str:
+    """PQC Compass (#356): where this host stands and what to do next. The
+    detail stays in pqc-compass's own report (ssh-gate pqc.report)."""
+    pq = result.pqc
+    if not pq:
+        return ""
+    run = pq.get("run") or {}
+    lines = []
+    if run.get("ok") is False:
+        lines.append("<p class='muted'><b>" + t("The last PQC Compass run failed: {error}",
+                                                 error=_esc(run.get("error") or "?"))
+                     + "</b></p>")
+    if pq.get("unsupported"):
+        lines.append("<p class='muted'>" + t(
+            "PQC Compass {version} writes a format this kevward does not read "
+            "(schema {schema}); update kevward.",
+            version=_esc(pq.get("version") or "?"), schema=_esc(pq.get("schema_version")))
+            + "</p>")
+    lv = pq.get("levels")
+    if lv is not None:
+        cells = []
+        for k in ("L0", "L1", "L2", "L3"):
+            n = int(lv.get(k) or 0)
+            style = " style='color:var(--bad);font-weight:700'" if k == "L0" and n else ""
+            cells.append(f"<span{style}>{k}: <b>{n}</b></span>")
+        lines.append("<p>" + " · ".join(cells) + "<span class='muted'> — "
+                     + t("PQC Compass {version}, {generated}",
+                         version=_esc(pq.get("version") or "?"),
+                         generated=_esc((pq.get("generated") or "")[:16].replace("T", " ")))
+                     + "</span></p>")
+        if lv.get("L0"):
+            lines.append("<p class='muted' style='font-size:12px'>" + t(
+                "L0: broken by a quantum computer and urgent (exposed long-lived keys)")
+                + "</p>")
+    for d in pq.get("deadlines") or []:
+        extra = (" (" + t("earliest {when}", when=_esc(str(d["earliest"])[:10])) + ")"
+                 if d.get("earliest") else "")
+        lines.append(f"<p><b>⏰ {_esc(d.get('title') or d.get('id'))}</b>{extra}</p>")
+    acts = pq.get("top_actions") or []
+    if acts:
+        lines.append("<p class='muted'>" + t("Next steps:") + "</p><ol>"
+                     + "".join(f"<li>{_esc(a.get('title') or a.get('id'))}</li>" for a in acts)
+                     + "</ol>")
+    prog = pq.get("progress")
+    if prog:
+        lines.append("<p class='muted'>" + t(
+            "since the previous run: {resolved} resolved · {new} new · {improved} improved",
+            resolved=prog.get("resolved", 0), new=prog.get("new", 0),
+            improved=prog.get("improved", 0)) + "</p>")
+    return f"""
+  <section class="card own" data-section="pqc">
+    <h2>{t("Post-quantum cryptography (PQC Compass)")}</h2>
+    {''.join(lines)}
+  </section>"""
+
+
 def render(result: RunResult, lang: str | None = None) -> str:
     """The report page. ``lang`` (#180) translates the frame (headings,
     labels, summary lines); finding text stays as the plugins wrote it."""
@@ -760,6 +816,7 @@ def render(result: RunResult, lang: str | None = None) -> str:
     <table><thead><tr><th>{t("Sev")}</th><th>{t("Service")}</th><th>{t("Kind")}</th><th>{t("Title")}</th><th>{t("CVE")}</th></tr></thead>
     <tbody>{''.join(rows) or f"<tr><td colspan=5 class='muted'>{no_findings}</td></tr>"}</tbody></table>
   </section>
+  {_pqc_block(result, t)}
 
   <div class="cat cat-atk">{t("Attacks on this host")}</div>
   <section class="card atk">
