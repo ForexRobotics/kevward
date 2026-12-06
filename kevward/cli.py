@@ -544,6 +544,10 @@ def _cmd_report(args) -> Path:
                                                      findings=surge))
     except Exception:
         pass  # a comparison must never break a report
+    # PQC Compass (#356): run it now (as root) and summarise its result.
+    lang = getattr(args, "lang", None) or cfg.report.lang
+    from .integrations import pqc as _pqc
+    result.pqc = _pqc.for_report(cfg, lang=lang)
     # What changed since the previous report (#325): new checks, new findings,
     # escalations. Read before report.json is replaced; never fails the run.
     from .reporting.changes import apply_changes
@@ -804,6 +808,28 @@ def cmd_audit(args) -> int:
                       allowed_outbound=cfg.audit.allowed_outbound)
 
 
+def cmd_pqc(args) -> int:
+    """``kevward pqc run`` / ``status`` (#356): PQC Compass, as the report runs it."""
+    import json
+
+    from .integrations import pqc
+    from .util import is_root
+
+    cfg = _mkconfig(args, side_effects=args.action == "run")
+    if args.action == "run":
+        if not is_root():
+            print("kevward pqc run: must run as root", file=sys.stderr)
+            return 2
+        rec = pqc.run(cfg, lang=getattr(args, "lang", None) or cfg.report.lang)
+        print(json.dumps(rec, ensure_ascii=False))
+        return 0 if rec.get("ok") or "skipped" in rec else 1
+    doc = pqc._read_json(pqc.STATE_DIR / "latest.json")
+    out = {"installed": pqc.installed(), "last_run": pqc.last_run(),
+           "dates": pqc.days(), "summary": pqc.summarise(doc, pqc.last_run())}
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_list_plugins(args) -> int:
     for name, cls in sorted(discover().items()):
         mode = "report-only" if not cls.supports_apply else "apply-capable"
@@ -986,6 +1012,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help='also remove `command="cat /var/log/kevward/report.html"` keys')
     un.add_argument("--json", action="store_true", help="one line of JSON (ssh-gate envelope)")
     un.set_defaults(func=cmd_uninstall)
+
+    pq = sub.add_parser("pqc", help="PQC Compass: run it now, or show its last result")
+    pq.add_argument("action", choices=["run", "status"])
+    pq.add_argument("-c", "--config", help="path to config.toml")
+    pq.add_argument("--lang", help="language of pqc-compass's text (default: [report] lang)")
+    pq.set_defaults(func=cmd_pqc)
 
     lp = sub.add_parser("list-plugins", help="list discovered plugins")
     _add_common(lp)

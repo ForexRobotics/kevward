@@ -38,37 +38,38 @@ class RawResponse(dict):
         self.line = line
 
 
-def _safe(st: os.stat_result, what: str, owner: int) -> None:
+def _safe(st: os.stat_result, what: str, owner: int, product: str = "truthgate") -> None:
     if st.st_uid != owner:
-        raise GateError("forbidden", f"truthgate: {what} is not owned by root")
+        raise GateError("forbidden", f"{product}: {what} is not owned by root")
     if st.st_mode & 0o022:
-        raise GateError("forbidden", f"truthgate: {what} is group/world-writable")
+        raise GateError("forbidden", f"{product}: {what} is group/world-writable")
 
 
-def checked_path(path: str, owner: int = 0) -> str:
-    """The real path of a trustworthy truthgate binary, or GateError:
-    ``not_installed`` when nothing is there, ``forbidden`` when it is not
-    safe to run as root. Checks the configured path's directories and, after
-    resolving symlinks, the target and its directories."""
+def checked_path(path: str, owner: int = 0, product: str = "truthgate") -> str:
+    """The real path of a trustworthy binary (truthgate's, or another
+    product's such as pqc-compass, #356), or GateError: ``not_installed`` when
+    nothing is there, ``forbidden`` when it is not safe to run as root. Checks
+    the configured path's directories and, after resolving symlinks, the
+    target and its directories."""
     p = Path(path)
     if not p.is_absolute():
-        raise GateError("forbidden", "truthgate: truthgate_path must be absolute")
+        raise GateError("forbidden", f"{product}: the path must be absolute")
     if not os.path.lexists(p):
-        raise GateError("not_installed", "truthgate is not installed on this host")
+        raise GateError("not_installed", f"{product} is not installed on this host")
     real = Path(os.path.realpath(p))
     try:
         st = os.stat(real)
     except OSError:
-        raise GateError("not_installed", "truthgate is not installed on this host") from None
+        raise GateError("not_installed", f"{product} is not installed on this host") from None
     if not stat.S_ISREG(st.st_mode):
-        raise GateError("forbidden", "truthgate: not a regular file")
-    _safe(st, str(real), owner)
+        raise GateError("forbidden", f"{product}: not a regular file")
+    _safe(st, str(real), owner, product)
     seen = set()
     for d in [*p.parents, *real.parents]:
         if d in seen:
             continue
         seen.add(d)
-        _safe(os.stat(d), f"directory {d}", owner)
+        _safe(os.stat(d), f"directory {d}", owner, product)
     return str(real)
 
 
@@ -110,7 +111,8 @@ def relay(raw: bytes, role: str, cfg, *, client: str, key: str | None,
 
 
 def capabilities(role: str, cfg, ops: list[str], *, client: str, key: str | None,
-                 runner=None, check=None, changes_file=None, client_status=None) -> dict:
+                 runner=None, check=None, changes_file=None, client_status=None,
+                 pqc_opts=None) -> dict:
     """``gate.capabilities``: kevward's ops for this role, and truthgate's
     capabilities when it is installed and answers in time (else omitted)."""
     from . import __version__
@@ -127,6 +129,14 @@ def capabilities(role: str, cfg, ops: list[str], *, client: str, key: str | None
         if r.get("ok") and isinstance(r.get("data"), dict):
             products["truthgate"] = r["data"]
     except GateError:
+        pass
+    try:   # #356: PQC Compass, only when installed at a safe path
+        from .integrations.pqc import capability
+
+        pq = capability(cfg, role, **(pqc_opts or {}))
+        if pq is not None:
+            products["pqc_compass"] = pq
+    except Exception:  # noqa: BLE001 - never break the first call of a connection
         pass
     out = {"protocol": PROTOCOL, "role": role, "gate_user": gate_user(),
            "products": products}

@@ -4,6 +4,7 @@
 import pytest
 
 from kevward import engine, firewall, firewall_watch
+from kevward.integrations import pqc
 from kevward.plugins import _apt
 
 
@@ -31,3 +32,5 @@ def _no_host_state(request, monkeypatch):
         monkeypatch.setattr(firewall_watch, "host_findings", lambda: [])
         # nor top up this machine's firewall from a report (2026-12-05)
         monkeypatch.setattr(firewall, "top_up", lambda **k: None)
+        # nor run this machine's PQC Compass from a report (#356)
+        monkeypatch.setattr(pqc, "for_report", lambda cfg, **k: None)

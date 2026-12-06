@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **PQC Compass integration (#356).** kevward installs, runs and serves
+  [pqc-compass](https://pypi.org/project/pqc-compass/) as a separate program,
+  like truthgate: its own venv `/opt/pqc-compass`, run only after the same
+  root-owned / not-writable path check, clean environment, own process group.
+  - Each report runs `pqc-compass plan --local -f json` (progress against the
+    previous day), keeps `YYYY-MM-DD.json` + `latest.json` in
+    `/var/lib/kevward/pqc/` for `[pqc] keep_days`, and adds a short
+    "Post-quantum cryptography" section (levels, next three fixes, deadlines,
+    progress); report.json `pqc`. A failed run never fails the report.
+  - ssh-gate: `pqc.report` (read); `pqc.install`, `pqc.uninstall` (operate,
+    host opt-in `[pqc] remote_install`, floor `[pqc] min_version` 0.6.0) and
+    `pqc.refresh` (operate); `gate.capabilities` lists `products.pqc_compass`.
+  - `kevward pqc run` / `kevward pqc status`; new `[pqc]` settings, all
+    host-only except `keep_days`.
+
 ## 0.29.2
 
 - **firewall: the evidence blocklist no longer expires all at once.** On

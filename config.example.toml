@@ -135,3 +135,21 @@ min_sshd_failures = 20     # sshd failures for an IP to qualify (bans always do)
 # Addresses / CIDRs the console may operate from without a "NEW source"
 # finding (#283). fail2ban's ignoreip and the firewall allowlist count too.
 # known_sources = ["203.0.113.0/24"]
+
+# --------------------------------------------------------------------------- #
+# PQC Compass (#356): post-quantum crypto posture, run with each report
+[pqc]
+# pqc-compass lives in its own venv (/opt/pqc-compass); kevward runs it as
+# `pqc-compass plan --local -f json` with each report when it is installed and
+# keeps one result per day in /var/lib/kevward/pqc/. Install it by hand
+#   sudo python3 -m venv /opt/pqc-compass
+#   sudo /opt/pqc-compass/bin/pip install pqc-compass
+# or from FR Security Centre (ssh-gate pqc.install, needs remote_install).
+# Everything here except keep_days is host-only (not writable through the gate).
+# enabled = true
+# path = "/opt/pqc-compass/bin/pqc-compass"   # root-owned, not group/world-writable
+# remote_install = false     # allow ssh-gate pqc.install / pqc.uninstall
+# min_version = "0.6.0"      # lowest version pqc.install may install
+# timeout_s = 600            # 30-7200; the previous result is kept on timeout
+# targets = []               # also probe these over the network, e.g. ["example.com:443"]
+# keep_days = 30             # 1-3650

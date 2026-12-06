@@ -230,6 +230,20 @@ JA: dict[str, str] = {
         "{line} — <code>[audit] allowed_forced_commands</code> に一致",
     "{line} — configured in <code>[audit] allowed_forced_commands</code>":
         "{line} — <code>[audit] allowed_forced_commands</code> で設定済み（一致なし）",
+    # --- PQC Compass (#356) ---
+    "Post-quantum cryptography (PQC Compass)": "ポスト量子暗号（PQC Compass）",
+    "The last PQC Compass run failed: {error}": "PQC Compass の前回の実行に失敗しました: {error}",
+    "PQC Compass {version} writes a format this kevward does not read "
+    "(schema {schema}); update kevward.":
+        "PQC Compass {version} の出力形式（schema {schema}）にこの kevward は対応していません。"
+        "kevward を更新してください。",
+    "PQC Compass {version}, {generated}": "PQC Compass {version}、{generated}",
+    "L0: broken by a quantum computer and urgent (exposed long-lived keys)":
+        "L0: 量子計算機で破られ、急ぎ対応が必要なもの（外から見える長く使う鍵など）",
+    "earliest {when}": "最も早いもの {when}",
+    "Next steps:": "次にやること:",
+    "since the previous run: {resolved} resolved · {new} new · {improved} improved":
+        "前回の実行から: 解決 {resolved} 件 · 新規 {new} 件 · 改善 {improved} 件",
 }
 
 # German (requested with the console's L10N). Machine-assisted; native
@@ -513,6 +527,21 @@ DE: dict[str, str] = {
         '{line} — passt zu <code>[audit] allowed_forced_commands</code>',
     '{line} — configured in <code>[audit] allowed_forced_commands</code>':
         '{line} — in <code>[audit] allowed_forced_commands</code> eingetragen (kein Treffer)',
+    # --- PQC Compass (#356) ---
+    "Post-quantum cryptography (PQC Compass)": "Post-Quanten-Kryptografie (PQC Compass)",
+    "The last PQC Compass run failed: {error}":
+        "Der letzte Lauf von PQC Compass ist fehlgeschlagen: {error}",
+    "PQC Compass {version} writes a format this kevward does not read "
+    "(schema {schema}); update kevward.":
+        "PQC Compass {version} schreibt ein Format, das dieses kevward nicht liest "
+        "(Schema {schema}); bitte kevward aktualisieren.",
+    "PQC Compass {version}, {generated}": "PQC Compass {version}, {generated}",
+    "L0: broken by a quantum computer and urgent (exposed long-lived keys)":
+        "L0: durch Quantencomputer gebrochen und dringend (exponierte langlebige Schlüssel)",
+    "earliest {when}": "frühestens {when}",
+    "Next steps:": "Nächste Schritte:",
+    "since the previous run: {resolved} resolved · {new} new · {improved} improved":
+        "seit dem letzten Lauf: {resolved} gelöst · {new} neu · {improved} verbessert",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"ja": JA, "de": DE}

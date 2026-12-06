@@ -543,6 +543,16 @@ console-operate) from 203.0.113.5"). `kevward setup` names keys
 `--key-name-prefix NAME`. Keys written before 0.21 have no name (`key=-`) and
 keep working; run `kevward setup` with the same keys again to name them.
 
+PQC Compass (#356): when [pqc-compass](https://pypi.org/project/pqc-compass/) is
+installed in its own venv (`/opt/pqc-compass`, never kevward's), each report
+runs `pqc-compass plan --local -f json`, keeps one result per day in
+`/var/lib/kevward/pqc/` and shows a short "Post-quantum cryptography" section
+(counts per level, the next three fixes, deadlines such as certificate expiry
+or Chrome's P-256 CA cutoff, progress since the previous run). `pqc.report`
+(read) serves the full result; `pqc.install` / `pqc.uninstall` (operate, host
+opt-in `[pqc] remote_install`) and `pqc.refresh` (operate) manage it.
+`kevward pqc run` / `kevward pqc status` do the same by hand.
+
 `truthgate.*` ops are relayed unparsed to truthgate's own gate
 (`[ssh_gate] truthgate_path`, default `/usr/bin/truthgate`) with the caller's
 role; truthgate decides what each role may do. `gate.capabilities` lists the

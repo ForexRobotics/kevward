@@ -166,10 +166,10 @@ def _safe_below(top, real):
     under /tmp, which is world-writable by design)."""
     top = str(top)
 
-    def check(st, what, owner):
+    def check(st, what, owner, *product):
         name = what.removeprefix("directory ")
         if name == top or name.startswith(top + "/"):
-            real(st, what, owner)
+            real(st, what, owner, *product)
     return check
 
 

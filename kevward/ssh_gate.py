@@ -54,10 +54,11 @@ CHANGE_NOTICE_DAYS = 7
 ROLES = ("read", "operate")
 READ_OPS = ("version", "report.get", "config.get", "config.schema",
             "reboot.status", "schedule.status", "plan", "job.get", "gate.capabilities",
-            "gate.selfpaths", "defense.status")
+            "gate.selfpaths", "defense.status", "pqc.report")
 OPERATE_OPS = READ_OPS + ("config.set", "self.update", "reboot.schedule", "reboot.cancel",
                           "schedule.install", "apply.start", "report.refresh",
-                          "client.exempt", "client.exempt_clear")
+                          "client.exempt", "client.exempt_clear",
+                          "pqc.install", "pqc.uninstall", "pqc.refresh")
 
 # self.update (#190)
 SELF_UPDATE_SINCE = "0.17.0"     # default rollback floor: first release with the op
@@ -75,6 +76,7 @@ WRITABLE = {
     "trends.max_version_checks",
     "trends.fetch_workers",
     "apt.install_timeout_s",
+    "pqc.keep_days",
 }
 
 # Why the rest is read-only, for config.schema (and the console's form).
@@ -85,7 +87,7 @@ _WEAKENING = {
     "policy.allow_reboot", "policy.reboot_window_start", "policy.services",
     "policy.overrides",
 }
-_PATHS = {"report_dir", "ssh_gate.truthgate_path"}
+_PATHS = {"report_dir", "ssh_gate.truthgate_path", "pqc.path"}
 
 
 class GateError(Exception):
@@ -123,6 +125,8 @@ def _readonly_reason(key: str) -> str:
         return "ssh-gate's own settings: change them on the host"
     if key in _WEAKENING:
         return "can weaken detection or protection: change it on the host"
+    if key.startswith("pqc."):
+        return "what PQC Compass scans or what runs as root: change it on the host"
     return "not writable through ssh-gate (phase 1)"
 
 
@@ -788,7 +792,8 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
             return ok(capabilities(role, cfg, list(allowed), client=client, key=_KEY,
                                    runner=o.get("tg_runner"), check=o.get("tg_check"),
                                    changes_file=changes_file,
-                                   client_status=o.get("client_status")))
+                                   client_status=o.get("client_status"),
+                                   pqc_opts=o.get("pqc_cap")))
         if op == "report.get":
             return ok(op_report_get(cfg, args))
         if op == "defense.status":
@@ -810,6 +815,9 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
             return ok(op_report_refresh(cfg, changes_file=changes_file, client=client,
                                         now=now, runner=o.get("runner"),
                                         paths=o.get("paths")))
+        if op.startswith("pqc."):
+            return ok(_pqc_ops(op, cfg, args, path=path, changes_file=changes_file,
+                               client=client, now=now, opts=o.get("pqc", {})))
         if op in ("client.exempt", "client.exempt_clear"):
             from . import exempt as ex
             o = op_opts or {}
@@ -826,6 +834,23 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
     except Exception as e:  # never a traceback on the wire
         return fail("internal", f"{type(e).__name__}: {str(e).splitlines()[0][:200]}"
                     if str(e) else type(e).__name__)
+
+
+def _pqc_ops(op: str, cfg: Config, args: dict, *, path: Path, changes_file: Path,
+             client: str, now: datetime, opts: dict) -> dict:
+    """PQC Compass (#356). ``opts`` (tests only) goes to the op."""
+    from . import gate_pqc as gp
+
+    if op == "pqc.report":
+        return gp.op_report(cfg, args, **opts)
+    if op == "pqc.install":
+        return gp.op_install(cfg, args, changes_file=changes_file, client=client, now=now,
+                             **opts)
+    if op == "pqc.uninstall":
+        return gp.op_uninstall(cfg, args, changes_file=changes_file, client=client, now=now,
+                               **opts)
+    return gp.op_refresh(cfg, changes_file=changes_file, client=client, now=now,
+                         config_path=path, **opts)
 
 
 def _apply_ops(op: str, cfg: Config, args: dict, *, path: Path, changes_file: Path,
