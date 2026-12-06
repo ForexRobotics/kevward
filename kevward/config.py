@@ -158,7 +158,7 @@ class ReportConfig:
     """HTML report options (#180)."""
 
     # Language of the report's frame (headings, labels, summary lines):
-    # "en" (default) or "ja". Finding text, JSON and CLI output stay English.
+    # "en" (default), "ja" or "de". Finding text, JSON and CLI output stay English.
     lang: str = "en"
 
     def __post_init__(self) -> None:

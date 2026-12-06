@@ -115,6 +115,9 @@ def _collect_attackers(include_trends: bool, host_terms=None, cfg: Config | None
         "firewall_state": firewall.table_state(),
         "firewall_since": firewall.counters_since(),
         "firewall_sizes": firewall.set_sizes(),
+        # when the evidence entries run out, when the ruleset was last saved
+        "firewall_expiry": firewall.evidence_expiry(),
+        "firewall_saved_at": firewall.saved_at(),
     }
     if include_trends:
         from .integrations import trends as trends_mod

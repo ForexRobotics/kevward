@@ -122,6 +122,47 @@ The console's first call on every connection:
 - A gate that answers `unknown_op` predates this op: assume "kevward only,
   protocol 1" and use `version`.
 
+## `defense.status` (read; `live` needs operate) (#353)
+
+kevward's own defences at a glance: the `inet kevward` blocklist and fail2ban.
+
+```json
+{"op":"defense.status","args":{}}
+{"op":"defense.status","args":{"live":true}}
+```
+
+- Without arguments it answers from the last `report.json` (`source`
+  `"report"`; `generated_at` is that report's time). No report yet: `not_found`.
+- `{"live": true}` reads nft and fail2ban now, as root, so it needs the
+  operate role (`forbidden` otherwise); `source` `"live"`.
+
+```json
+{"source":"report","generated_at":"2026-12-06T21:00:04+00:00",
+ "firewall":{"state":{"table":true,"unit":"enabled","in_use":true},"sizes":{"blocklist4":64,"blocklist6":0,"blockcidr4":3,"blockcidr6":0,"allow4":2,"allow6":0},
+   "expiry":{"entries":64,"earliest":"2026-12-07T12:03:00+00:00","within_1d":1,"within_7d":5},
+   "drops":{"blocklist4":[1204,88310],"blockcidr4":[40,2400]},"drops_since":1796594403,
+   "saved_at":"2026-12-06T21:00:03+00:00",
+   "refresh":{"added":2,"refreshed":62,"persisted":true,"errors":[]}},
+ "fail2ban":{"available":true,"banned_now":3,"banned_by_jail":{"sshd":3},
+   "sshd":{"currently_failed":1,"total_failed":62,"total_banned":6,
+           "currently_banned":3,"bantime":600,"findtime":600,"maxretry":5}}}
+```
+
+- `firewall.state`: `table` (`true` loaded / `false` missing / `null` cannot
+  tell: no nft or not root), `unit` (`systemctl is-enabled` of the boot unit),
+  `in_use` (the blocklist was applied on this host before). `table` `false`
+  with `unit` `enabled` or `in_use` `true` means it should be there but is not.
+- `drops`: per set `[packets, bytes]` since `drops_since` (epoch seconds; the
+  counters reset when the ruleset is reloaded).
+- `saved_at`: when `/etc/kevward/firewall.nft` (what the boot unit reloads)
+  was last written.
+- Any key may be `null` when it could not be read; `refresh` is `null` when
+  the daily top-up did not run (table not in use, `refresh_daily = false`).
+- `expiry`: the evidence blocklist's entries and when they run out.
+- `fail2ban.sshd.bantime` / `findtime` / `maxretry`: seconds / seconds /
+  count, from `fail2ban-client get sshd …`; absent when unreadable;
+  `bantime` `-1` = permanent.
+
 ## Relay (kevward → truthgate)
 
 An op starting with `truthgate.` is not parsed by kevward:

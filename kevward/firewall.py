@@ -29,6 +29,7 @@ import socket
 import struct
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 from .integrations import fail2ban, logwatch
 from .util import have, is_root, run, which
@@ -392,6 +393,58 @@ def set_sizes() -> dict[str, int]:
         return {}
     return {name: len(_set_elements(name))
             for name in (SET4, SET6, BLOCKCIDR4, BLOCKCIDR6)}
+
+
+_DUR = re.compile(r"(\d+)(ms|d|h|m|s)")
+_DUR_S = {"d": 86400, "h": 3600, "m": 60, "s": 1, "ms": 0.001}
+
+
+def _duration_s(text: str) -> int:
+    """``13d23h59m58s`` / ``1h2m`` / ``500ms`` → whole seconds. Pure."""
+    return int(sum(int(n) * _DUR_S[u] for n, u in _DUR.findall(text)))
+
+
+def parse_expires(listing: str) -> list[int]:
+    """Seconds left per element (``expires 13d2h...``) in an ``nft list set``
+    output. Pure."""
+    return [_duration_s(m) for m in re.findall(r"expires\s+([0-9dhms]+)", listing)]
+
+
+def expiry_summary(left: list[int], now_ts: int | None = None) -> dict:
+    """When the evidence entries run out (2026-12-05: all on the same day).
+    Pure apart from the clock."""
+    import time
+
+    now_ts = int(time.time()) if now_ts is None else now_ts
+    if not left:
+        return {"entries": 0, "earliest": None, "within_1d": 0, "within_7d": 0}
+    first = min(left)
+    return {"entries": len(left),
+            "earliest": datetime.fromtimestamp(now_ts + first, timezone.utc)
+                                .isoformat(timespec="seconds"),
+            "within_1d": sum(1 for s in left if s <= 86400),
+            "within_7d": sum(1 for s in left if s <= 7 * 86400)}
+
+
+def evidence_expiry() -> dict | None:
+    """expiry_summary() of blocklist4 + blocklist6, or None without nft/root."""
+    if not (nft_available() and is_root()):
+        return None
+    left: list[int] = []
+    for setname in (SET4, SET6):
+        r = _nft(["list", "set", "inet", TABLE, setname])
+        if r.ok:
+            left += parse_expires(r.out)
+    return expiry_summary(left)
+
+
+def saved_at(path: str = PERSIST_FILE) -> str | None:
+    """When the ruleset the boot unit reloads was last saved."""
+    try:
+        return datetime.fromtimestamp(os.path.getmtime(path), timezone.utc) \
+            .isoformat(timespec="seconds")
+    except OSError:
+        return None
 
 
 def current_set_ips() -> set[str]:

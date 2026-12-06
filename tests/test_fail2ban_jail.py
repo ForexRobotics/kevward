@@ -70,7 +70,10 @@ def test_collect_uses_one_status_call_per_jail(monkeypatch):
     monkeypatch.setattr(fb, "historical_bans", lambda: fb.Counter())
     d = fb.collect()
     assert d["sshd"]["total_failed"] == 62 and d["live_total"] == 0
-    assert len(calls) == 2
+    # one status call per jail, plus the sshd jail's settings (#353)
+    assert [c[:3] for c in calls] == [["fail2ban-client", "status"],
+                                      ["fail2ban-client", "status", "sshd"]] + \
+        [["fail2ban-client", "get", "sshd"]] * 3
 
 
 def _result():
