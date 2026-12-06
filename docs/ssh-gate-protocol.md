@@ -176,6 +176,19 @@ When pqc-compass is installed at `[pqc] path` (default
 ```
 
 It is absent when pqc-compass is not installed or its path is not safe.
+
+Separately, and also before pqc-compass is installed, `gate.capabilities`
+has a top-level `pqc` (#359) so the console can tell whether `pqc.install`
+would be accepted:
+
+```json
+"pqc": {"remote_install": false, "installable": false,
+        "reason": "not allowed on this host: run `kevward setup --allow-pqc-install` (admin login)"}
+```
+
+`reason` (null when installable): not allowed, Python below 3.10,
+python3-venv missing, or truthgate in lockdown. It is a hint computed without
+running anything; `pqc.install` checks again before it acts.
 `version` / `schema_version` come from the last saved result (or what
 `pqc.install` recorded); `gate.capabilities` never runs pqc-compass.
 `last_run` is `null` before the first run.
@@ -191,7 +204,10 @@ It is absent when pqc-compass is not installed or its path is not safe.
   when its path is unsafe, `not_found` before the first run / for a day
   without a result.
 - `pqc.install` / `pqc.uninstall` need `[pqc] remote_install = true` in the
-  host's config (`forbidden` otherwise). `pqc.install` creates the venv with
+  host's config (`forbidden` otherwise, naming `kevward setup
+  --allow-pqc-install`). The key is never writable through the gate; the
+  admin path (`kevward setup --allow-pqc-install`, #359) sets it and installs
+  `python3-venv`. `pqc.install` creates the venv with
   the system `python3 -m venv`, then `pip install --isolated pqc-compass==<version>`
   from PyPI, checks the version, byte-compiles, makes the tree root-owned and
   not group/world-writable, and starts a first run. Versions below

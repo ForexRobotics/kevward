@@ -793,7 +793,8 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
                                    runner=o.get("tg_runner"), check=o.get("tg_check"),
                                    changes_file=changes_file,
                                    client_status=o.get("client_status"),
-                                   pqc_opts=o.get("pqc_cap")))
+                                   pqc_opts=o.get("pqc_cap"),
+                                   pqc_status_opts=o.get("pqc_status")))
         if op == "report.get":
             return ok(op_report_get(cfg, args))
         if op == "defense.status":

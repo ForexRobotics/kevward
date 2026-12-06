@@ -53,6 +53,34 @@ def _record(changes_file: Path, rec: dict) -> None:
     rec_(changes_file, rec)
 
 
+def install_status(cfg, *, truthgate_caps: dict | None = None, py=None,
+                   have_venv=None) -> dict:
+    """``gate.capabilities`` → ``pqc`` (#359): may the console install PQC
+    Compass here, and if not, why. Cheap, no subprocess: it is computed on
+    every connection. pqc.install checks again, precisely, before it acts."""
+    import importlib.util
+    import sys
+
+    from .updaters import is_lockdown
+
+    allowed = bool(cfg.pqc.remote_install)
+    reason = None
+    pyv = py or sys.version_info[:2]
+    venv_ok = have_venv() if have_venv else importlib.util.find_spec("ensurepip") is not None
+    mode = (truthgate_caps or {}).get("mode")
+    if not allowed:
+        reason = ("not allowed on this host: run `kevward setup --allow-pqc-install` "
+                  "(admin login)")
+    elif tuple(pyv) < MIN_PYTHON:
+        reason = (f"PQC Compass needs Python {'.'.join(map(str, MIN_PYTHON))}+, "
+                  f"this host has {'.'.join(map(str, pyv))}")
+    elif not venv_ok:
+        reason = "python3-venv is not installed: run `kevward setup --allow-pqc-install` again"
+    elif mode and is_lockdown(mode):
+        reason = "truthgate is in lockdown"
+    return {"remote_install": allowed, "installable": reason is None, "reason": reason}
+
+
 # --- pqc.report (read) --------------------------------------------------------
 
 def op_report(cfg, args: dict, *, state_dir: Path = pqc.STATE_DIR, checker=None) -> dict:
@@ -87,8 +115,9 @@ def op_report(cfg, args: dict, *, state_dir: Path = pqc.STATE_DIR, checker=None)
 
 def _allowed(cfg) -> None:
     if not cfg.pqc.remote_install:
-        raise GateError("forbidden", "pqc.install / pqc.uninstall are not enabled on this "
-                        "host ([pqc] remote_install = true in the host's config)")
+        raise GateError("forbidden", "pqc.install / pqc.uninstall are not allowed on this "
+                        "host; allow them with `kevward setup --allow-pqc-install` "
+                        "(admin login), which sets [pqc] remote_install = true")
 
 
 def _not_locked_down(cfg, tg_status=None) -> None:
