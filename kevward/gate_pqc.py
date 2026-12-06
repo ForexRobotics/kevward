@@ -54,7 +54,7 @@ def _record(changes_file: Path, rec: dict) -> None:
 
 
 def install_status(cfg, *, truthgate_caps: dict | None = None, py=None,
-                   have_venv=None) -> dict:
+                   have_venv=None, state_dir: Path = pqc.STATE_DIR) -> dict:
     """``gate.capabilities`` → ``pqc`` (#359): may the console install PQC
     Compass here, and if not, why. Cheap, no subprocess: it is computed on
     every connection. pqc.install checks again, precisely, before it acts."""
@@ -78,7 +78,16 @@ def install_status(cfg, *, truthgate_caps: dict | None = None, py=None,
         reason = "python3-venv is not installed: run `kevward setup --allow-pqc-install` again"
     elif mode and is_lockdown(mode):
         reason = "truthgate is in lockdown"
-    return {"remote_install": allowed, "installable": reason is None, "reason": reason}
+    auto = auto_state(state_dir) or {}
+    want = cfg.pqc.auto_install or None
+    state = "off" if not want else (auto.get("state") if auto.get("want") == want
+                                    else "pending")
+    return {"remote_install": allowed, "installable": reason is None, "reason": reason,
+            # the signed policy's desired state (#363)
+            "auto_install": want, "install_deps": bool(cfg.pqc.install_deps),
+            "state": state, "state_reason": (auto.get("reason") if auto.get("want") == want
+                                             else None),
+            "checked_at": auto.get("checked_at") if want else None}
 
 
 # --- pqc.report (read) --------------------------------------------------------
@@ -374,3 +383,132 @@ def op_refresh(cfg, *, changes_file: Path, client: str, now: datetime, runner=No
     _record(changes_file, {"time": now.isoformat(timespec="seconds"), "client": client,
                            "kind": "pqc.refresh"})
     return {**res, "running": False, "previous_run": prev}
+
+
+# --- auto install: the desired state from a signed policy (#363) ---------------
+
+AUTO_FILE = "auto.json"
+ENSURE_UNIT_PREFIX = "kevward-pqc-install"
+
+
+def auto_state(state_dir: Path = pqc.STATE_DIR) -> dict | None:
+    return pqc._read_json(state_dir / AUTO_FILE)
+
+
+def _save_auto(state_dir: Path, rec: dict) -> dict:
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        pqc._write_atomic(state_dir / AUTO_FILE, json.dumps(rec, ensure_ascii=False).encode())
+    except OSError:
+        pass
+    return rec
+
+
+def install_venv_package(runner) -> None:
+    """apt-get install python3-venv (only when a signed policy allows it, or
+    on the admin path)."""
+    r = runner(["apt-get", "install", "-y", "--no-install-recommends", "python3-venv"],
+               timeout=600, env={"DEBIAN_FRONTEND": "noninteractive",
+                                 "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+    if r.rc != 0:
+        raise GateError("internal", "apt-get install python3-venv failed: "
+                        + ((r.err or r.out or "").strip()[-300:] or f"exit {r.rc}"))
+
+
+def ensure(cfg, *, now: datetime, changes_file: Path, runner=None,
+           prefix: Path | None = None, state_dir: Path = pqc.STATE_DIR, tg_status=None,
+           harden=harden_tree, checker=None, run_after=None) -> dict:
+    """Bring PQC Compass to ``[pqc] auto_install`` (#363). Never raises.
+
+    State, kept in ``auto.json`` and shown in ``gate.capabilities.pqc``:
+    ``off`` (no version wanted), ``installed`` (that version is there),
+    ``held`` (truthgate in lockdown: no install window for /opt/pqc-compass
+    yet), ``unsupported`` (Python below 3.10, or python3-venv missing and the
+    policy does not allow installing it), ``pending`` (not there yet: the
+    last attempt failed, or another install was running; retried with the
+    next report)."""
+    from .util import run as _run
+
+    runner = runner or _run
+    prefix = prefix or pqc.PREFIX
+    want = cfg.pqc.auto_install
+    ts = now.isoformat(timespec="seconds")
+
+    def done(state, reason=None, **extra):
+        return _save_auto(state_dir, {"state": state, "want": want or None, "reason": reason,
+                                      "checked_at": ts, **extra})
+
+    if not want:
+        return done("off")
+    have = (pqc.installed(state_dir) or {}).get("version")
+    if have == want:
+        try:
+            pqc.check(cfg, checker)
+            return done("installed", version=have)
+        except GateError:
+            pass                                   # recorded but gone/unsafe: reinstall
+    try:
+        _not_locked_down(cfg, tg_status)
+    except GateError as e:
+        return done("held", e.message)
+    try:
+        _python_ok(runner)
+    except GateError as e:
+        if "python3-venv" not in e.message:
+            return done("unsupported", e.message)
+        if not cfg.pqc.install_deps:
+            return done("unsupported", "python3-venv is not installed and the policy does "
+                        "not allow installing it (pqc.install_deps)")
+        try:
+            install_venv_package(runner)
+            _python_ok(runner)
+        except GateError as e2:
+            return done("pending", e2.message)
+    try:
+        res = install(want, runner=runner, prefix=prefix, lock_path=state_dir / "install.lock",
+                      harden=harden)
+        pqc.check(cfg, checker)
+    except GateError as e:
+        return done("pending", ("another install is running" if e.code == "conflict"
+                                else e.message), previous=have)
+    pqc._write_atomic(state_dir / "install.json", json.dumps(
+        {"version": want, "installed_at": ts, "prefix": str(prefix),
+         "client": "policy"}).encode("utf-8"))
+    _record(changes_file, {"time": ts, "client": "policy", "kind": "pqc.auto_install",
+                           "old": have, "new": want})
+    first = (run_after or (lambda: pqc.run(cfg, lang=cfg.report.lang, state_dir=state_dir,
+                                           checker=checker)))()
+    return done("installed", version=want, previous=have,
+                duration_s=res.get("duration_s"), first_run_ok=first.get("ok"))
+
+
+def start_ensure(*, runner=None, config_path: Path | None = None) -> dict:
+    """``kevward pqc ensure`` in a transient unit (writes /opt/pqc-compass, so
+    not inside the read-only report service). Returns at once."""
+    import secrets
+
+    from .gate_apply import _launcher_exe
+    from .util import run as _run
+
+    unit = (f"{ENSURE_UNIT_PREFIX}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
+            f"-{secrets.token_hex(3)}.service")
+    argv = ["systemd-run", f"--unit={unit}", "--collect", "--quiet", "--no-block",
+            "--description=PQC Compass auto install (signed policy)",
+            "-p", "RuntimeMaxSec=1800", _launcher_exe(), "pqc", "ensure"]
+    if config_path:
+        argv += ["-c", str(config_path)]
+    r = (runner or _run)(argv, timeout=30)
+    if r.rc != 0:
+        raise GateError("internal", "could not start the PQC Compass install: "
+                        + ((r.err or r.out or "").strip()[-200:] or f"exit {r.rc}"))
+    return {"started": True, "unit": unit}
+
+
+def needs_ensure(cfg, state_dir: Path = pqc.STATE_DIR) -> bool:
+    """Should the morning report start an ensure run? (cheap)"""
+    want = cfg.pqc.auto_install
+    if not want:
+        return False
+    st = auto_state(state_dir) or {}
+    return not (st.get("state") == "installed" and st.get("want") == want
+                and (pqc.installed(state_dir) or {}).get("version") == want)

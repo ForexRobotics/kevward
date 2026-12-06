@@ -562,6 +562,7 @@ def _cmd_report(args) -> Path:
     lang = getattr(args, "lang", None) or cfg.report.lang
     from .integrations import pqc as _pqc
     result.pqc = _pqc.for_report(cfg, lang=lang)
+    _pqc_auto(cfg)
     # What changed since the previous report (#325): new checks, new findings,
     # escalations. Read before report.json is replaced; never fails the run.
     from .reporting.changes import apply_changes
@@ -822,6 +823,20 @@ def cmd_audit(args) -> int:
                       allowed_outbound=cfg.audit.allowed_outbound)
 
 
+def _pqc_auto(cfg) -> None:
+    """The morning retry of a signed policy's pqc.auto_install (#363): start
+    ``kevward pqc ensure`` in its own unit (the report itself is read-only).
+    Never breaks the report."""
+    try:
+        from . import gate_pqc
+        from .util import is_root
+
+        if is_root() and gate_pqc.needs_ensure(cfg):
+            gate_pqc.start_ensure(config_path=getattr(cfg, "source", None))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def cmd_pqc(args) -> int:
     """``kevward pqc run`` / ``status`` (#356): PQC Compass, as the report runs it."""
     import json
@@ -829,7 +844,19 @@ def cmd_pqc(args) -> int:
     from .integrations import pqc
     from .util import is_root
 
-    cfg = _mkconfig(args, side_effects=args.action == "run")
+    cfg = _mkconfig(args, side_effects=args.action in ("run", "ensure"))
+    if args.action == "ensure":        # the signed policy's pqc.auto_install (#363)
+        if not is_root():
+            print("kevward pqc ensure: must run as root", file=sys.stderr)
+            return 2
+        from datetime import datetime, timezone
+
+        from .gate_pqc import ensure
+        from .ssh_gate import CHANGES_FILE
+
+        rec = ensure(cfg, now=datetime.now(timezone.utc), changes_file=CHANGES_FILE)
+        print(json.dumps(rec, ensure_ascii=False))
+        return 0 if rec["state"] in ("off", "installed", "held", "unsupported") else 1
     if args.action == "run":
         if not is_root():
             print("kevward pqc run: must run as root", file=sys.stderr)
@@ -1045,7 +1072,7 @@ def build_parser() -> argparse.ArgumentParser:
     un.set_defaults(func=cmd_uninstall)
 
     pq = sub.add_parser("pqc", help="PQC Compass: run it now, or show its last result")
-    pq.add_argument("action", choices=["run", "status"])
+    pq.add_argument("action", choices=["run", "status", "ensure"])
     pq.add_argument("-c", "--config", help="path to config.toml")
     pq.add_argument("--lang", help="language of pqc-compass's text (default: [report] lang)")
     pq.set_defaults(func=cmd_pqc)

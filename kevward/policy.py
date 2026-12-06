@@ -50,6 +50,8 @@ KEYS: dict[str, tuple[str, str, str]] = {
     "pqc.min_version": ("pqc", "min_version", "version_up"),
     "pqc.keep_days": ("pqc", "keep_days", "keep_days"),
     "report.lang": ("report", "lang", "lang"),
+    "pqc.auto_install": ("pqc", "auto_install", "auto_install"),
+    "pqc.install_deps": ("pqc", "install_deps", "bool"),
 }
 BY_CONFIG = {(t, k): name for name, (t, k, _r) in KEYS.items()}
 
@@ -178,6 +180,12 @@ def check_value(name: str, value, current) -> str | None:
     if rule == "lang":
         from .reporting.i18n import SUPPORTED
         return None if value in SUPPORTED else f"must be one of {', '.join(SUPPORTED)}"
+    if rule == "auto_install":
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or not _VERSION.fullmatch(value):
+            return 'must be a version like 0.6.0, or null (off)'
+        return None
     if rule == "version_up":
         if not isinstance(value, str) or not _VERSION.fullmatch(value):
             return "must be a version like 0.30.0"
@@ -185,6 +193,11 @@ def check_value(name: str, value, current) -> str | None:
             return f"may only be raised (now {current})"
         return None
     return "unknown rule"
+
+
+def normalise(wanted: dict) -> dict:
+    """``pqc.auto_install: null`` is stored as "" (TOML has no null)."""
+    return {k: ("" if k == "pqc.auto_install" and v is None else v) for k, v in wanted.items()}
 
 
 def evaluate(cfg, wanted: dict) -> list[dict]:
@@ -200,6 +213,11 @@ def evaluate(cfg, wanted: dict) -> list[dict]:
         t, k, _r = KEYS[name]
         cur = getattr(getattr(cfg, t), k)
         why = check_value(name, value, cur)
+        if why is None and name == "pqc.auto_install" and value:
+            floor = wanted.get("pqc.min_version") or cfg.pqc.min_version
+            if isinstance(floor, str) and _VERSION.fullmatch(floor) \
+                    and _vt(value) < _vt(floor):
+                why = f"is below pqc.min_version {floor}"
         rows.append({"key": name, "current": cur, "new": value, "accepted": why is None,
                      "reason": why, "source": cfg.policy_source.get(f"{t}.{k}", "config")})
     for dotted, src in sorted(cfg.policy_source.items()):
@@ -287,7 +305,7 @@ def verify_request(req_signed, raw_payload: bytes, *, trust: dict, host: str | N
 def op_apply(cfg, args: dict, req_signed, *, now: datetime, changes_file: Path, client: str,
              signing_file: Path = SIGNING_FILE, policy_file: Path = POLICY_FILE,
              state_file: Path = STATE_FILE, host_id_file: Path = HOST_ID_FILE,
-             clock=None, supported=None, record=None) -> dict:
+             clock=None, supported=None, record=None, ensure_starter=None) -> dict:
     dry = args.get("dry_run", False)
     if not isinstance(dry, bool):
         raise PolicyError("bad_request", "bad_request", "dry_run must be true or false")
@@ -300,7 +318,7 @@ def op_apply(cfg, args: dict, req_signed, *, now: datetime, changes_file: Path, 
     state = read_state(state_file)
     f = verify_request(req_signed, raw, trust=trust, host=host_id(host_id_file),
                        state=state, now=now, clock=clock, supported=supported)
-    wanted = _parse_payload(raw)
+    wanted = normalise(_parse_payload(raw))
     rows = evaluate(cfg, wanted)
     accepted = all(r["accepted"] for r in rows)
     base = {"dry_run": dry, "serial": f["serial"], "signer": f["signer"],
@@ -325,8 +343,21 @@ def op_apply(cfg, args: dict, req_signed, *, now: datetime, changes_file: Path, 
                                        "client": client, "kind": "policy.apply",
                                        "signed": True, "signer": f["signer"],
                                        "serial": f["serial"], "changes": changed})
-    return {**base, "applied": True, "applied_at": applied_at, "changes": changed,
-            "policy_file": str(policy_file)}
+    out = {**base, "applied": True, "applied_at": applied_at, "changes": changed,
+           "policy_file": str(policy_file)}
+    if wanted.get("pqc.auto_install"):
+        # bring this host to the wanted state now, not only tomorrow (#363)
+        try:
+            out["pqc_ensure"] = (ensure_starter or _start_ensure)(policy_file.parent)
+        except Exception as e:  # noqa: BLE001 - the policy is applied either way
+            out["pqc_ensure"] = {"started": False, "error": str(e)[:200]}
+    return out
+
+
+def _start_ensure(etc: Path) -> dict:
+    from .gate_pqc import start_ensure
+
+    return start_ensure(config_path=etc / "config.toml")
 
 
 def _validate(cfg, wanted: dict) -> None:
