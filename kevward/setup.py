@@ -77,6 +77,7 @@ class Env:
     now: datetime | None = None
     is_root: object = None
     state_dir: Path = Path("/var/lib/kevward")
+    signing_supported: object = None    # () -> bool; default signing.supported
 
     def user(self, name: str) -> tuple[int, int, Path]:
         if self.lookup_user:
@@ -309,6 +310,7 @@ CONFIG_FLAGS = {
     "ssh_gate": ("ssh_gate", "enabled"),
     "self_update": ("ssh_gate", "self_update"),
     "allow_reboot": ("policy", "allow_reboot"),
+    "pqc_install": ("pqc", "remote_install"),
 }
 
 
@@ -329,17 +331,18 @@ def step_config(env: Env, plan: Plan, settings: list[tuple[str, str]], dry_run: 
         raise GateError("bad_request", f"{path} has ignored settings; fix them first: "
                         + "; ".join(current.warnings))
     todo = []
-    for table, key in settings:
-        if getattr(getattr(current, table), key) is True:
-            plan.add("config", path, "unchanged", key=f"{table}.{key}")
+    for table, key, *rest in settings:
+        value = rest[0] if rest else True
+        if getattr(getattr(current, table), key) is value:
+            plan.add("config", path, "unchanged", key=f"{table}.{key}", value=value)
         else:
-            todo.append((table, key))
+            todo.append((table, key, value))
     if not todo:
         return
-    for table, key in todo:
-        data.setdefault(table, {})[key] = True
+    for table, key, value in todo:
+        data.setdefault(table, {})[key] = value
         plan.add("config", path, "update" if raw else "create", key=f"{table}.{key}",
-                 value=True)
+                 value=value)
     if dry_run:
         return
     text = to_toml(data)
@@ -347,6 +350,116 @@ def step_config(env: Env, plan: Plan, settings: list[tuple[str, str]], dry_run: 
     validate_candidate(path, text)
     backup = replace_config(path, raw, text, now)
     plan.actions[-1]["backup"] = str(backup) if backup else None
+
+
+def step_signing(env: Env, plan: Plan, *, add: list[str], remove: str | None,
+                 fleet: str | None, clear_policy: bool, dry_run: bool) -> dict:
+    """The signed-policy trust anchor (#361): who may sign, which fleet this
+    host belongs to, kevward's host id; ``--clear-policy`` removes the
+    applied policy (the serial is kept, so an old policy cannot come back)."""
+    from . import policy as pol
+    from . import signing as sg
+
+    for fp in add:
+        if not sg.FINGERPRINT.fullmatch(fp):
+            raise GateError("bad_request", f"not a fingerprint (sha256:<64 hex>): {fp!r}")
+    if remove not in (None, "all") and not sg.FINGERPRINT.fullmatch(remove):
+        raise GateError("bad_request", f"not a fingerprint (sha256:<64 hex>): {remove!r}")
+    if fleet is not None and not sg.FLEET.fullmatch(fleet):
+        raise GateError("bad_request", f"fleet must look like fr-<16 of a-z0-9>: {fleet!r}")
+    path = env.etc / "kevward" / "signing.toml"
+    cur = pol.read_signing(path)
+    signers = list(cur["signers"])
+    if remove == "all":
+        signers = []
+    elif remove:
+        signers = [s for s in signers if s != remove]
+    for fp in add:
+        if fp not in signers:
+            signers.append(fp)
+    new_fleet = fleet if fleet is not None else cur["fleet"]
+    if add or remove or fleet is not None:
+        if signers == cur["signers"] and new_fleet == cur["fleet"]:
+            plan.add("signing", path, "unchanged", signers=signers, fleet=new_fleet)
+        else:
+            plan.add("signing", path, "update" if path.exists() else "create",
+                     signers=signers, fleet=new_fleet)
+            if not dry_run:
+                pol.write_signing(new_fleet, signers, path)
+    if add and not (env.signing_supported or sg.supported)():
+        # verification needs cryptography>=48 in kevward's own venv (the
+        # admin path may install it; ssh-gate never does)
+        req = "cryptography>=48"
+        plan.add("package", env.prefix / "bin" / "python", "install", requirement=req)
+        if not dry_run:
+            from .ssh_gate import INDEX_URL
+            from .util import run as _run
+
+            r = (env.runner or _run)([str(env.prefix / "bin" / "python"), "-I", "-m", "pip",
+                                      "install", "--isolated", "--no-input",
+                                      "--disable-pip-version-check", "--index-url",
+                                      INDEX_URL, req], timeout=600)
+            if r.rc != 0:
+                raise GateError("internal", "pip install cryptography failed: "
+                                + ((r.err or r.out or "").strip()[-300:] or f"exit {r.rc}"))
+            plan.actions[-1]["action"] = "create"
+    hid_path = env.state_dir / "host-id"
+    hid = pol.host_id(hid_path)
+    if add and hid is None:
+        plan.add("host_id", hid_path, "create")
+        if not dry_run:
+            hid = pol.host_id(hid_path, create=True)
+    if clear_policy:
+        pf = env.etc / "kevward" / "policy.toml"
+        if pf.exists():
+            plan.add("policy", pf, "remove")
+            if not dry_run:
+                pf.unlink()
+        else:
+            plan.add("policy", pf, "unchanged")
+    return {"trusted_signers": signers, "fleet": new_fleet, "host_id": hid,
+            "accepting": bool(signers) and bool(new_fleet)}
+
+
+PQC_VENV_PACKAGE = "python3-venv"
+
+
+def step_pqc_deps(env: Env, plan: Plan, dry_run: bool) -> None:
+    """``--allow-pqc-install`` (#359): what pqc.install needs from the OS.
+    Python 3.10+ is required and never installed from here (``unsupported``);
+    python3-venv is apt-installed when missing, since this is the admin's
+    path (ssh-gate's pqc.install never runs apt)."""
+    from .gate_pqc import MIN_PYTHON, SYSTEM_PYTHON
+    from .util import run as _run
+
+    runner = env.runner or _run
+    r = runner([SYSTEM_PYTHON, "-I", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+               timeout=30)
+    v = (r.out or "").strip()
+    if r.rc != 0 or not re.fullmatch(r"\d+\.\d+", v) \
+            or tuple(int(x) for x in v.split(".")) < MIN_PYTHON:
+        plan.add("pqc_deps", SYSTEM_PYTHON, "unsupported", python=v or None,
+                 reason=f"PQC Compass needs Python {'.'.join(map(str, MIN_PYTHON))}+"
+                        + (f", this host has {v}" if v else ""))
+        return
+    r = runner([SYSTEM_PYTHON, "-I", "-c", "import ensurepip, venv"], timeout=30)
+    if r.rc == 0:
+        plan.add("pqc_deps", PQC_VENV_PACKAGE, "unchanged", python=v)
+        return
+    if not Path("/usr/bin/apt-get").exists() and env.runner is None:
+        plan.add("pqc_deps", PQC_VENV_PACKAGE, "unsupported", python=v,
+                 reason="python3-venv is missing and this host has no apt-get")
+        return
+    plan.add("pqc_deps", PQC_VENV_PACKAGE, "install", python=v)
+    if dry_run:
+        return
+    r = runner(["apt-get", "install", "-y", "--no-install-recommends", PQC_VENV_PACKAGE],
+               timeout=600, env={"DEBIAN_FRONTEND": "noninteractive",
+                                 "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+    if r.rc != 0:
+        raise GateError("internal", "apt-get install python3-venv failed: "
+                        + ((r.err or r.out or "").strip()[-300:] or f"exit {r.rc}"))
+    plan.actions[-1]["action"] = "create"
 
 
 def step_timer(env: Env, plan: Plan, dry_run: bool, at: str | None = None,
@@ -618,6 +731,9 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
           operate_key: str | None = None, ssh_gate: bool = False, timer: bool = False,
           fail2ban_ignore: list[str] | None = None, refresh: bool = False,
           self_update: bool = False, allow_reboot: bool = False,
+          pqc_install: bool | None = None,
+          trusted_signers: list[str] | None = None, no_trusted_signer: str | None = None,
+          fleet: str | None = None, clear_policy: bool = False,
           timer_at: str | None = None, timer_jitter: str | None = None,
           check_firewall: bool = True, key_prefix: str = KEY_PREFIX,
           dry_run: bool = False, env: Env | None = None) -> dict:
@@ -632,9 +748,12 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
     if console_user and not _USER.match(console_user):
         raise GateError("bad_request", f"invalid user name: {console_user!r}")
     if not (read_key or operate_key or ssh_gate or timer or fail2ban_ignore or refresh
-            or self_update or allow_reboot):
+            or self_update or allow_reboot or pqc_install is not None
+            or trusted_signers or no_trusted_signer or fleet is not None or clear_policy):
         raise GateError("bad_request", "nothing to do: give --read-key, --operate-key, "
-                        "--ssh-gate, --self-update, --allow-reboot, --timer, "
+                        "--ssh-gate, --self-update, --allow-reboot, --allow-pqc-install, "
+                        "--no-allow-pqc-install, --trusted-signer, --fleet, "
+                        "--clear-policy, --timer, "
                         "--fail2ban-ignore or --refresh")
     if not dry_run and not is_root():
         raise GateError("forbidden", "kevward setup must run as root (sudo)")
@@ -655,10 +774,19 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
     settings = [CONFIG_FLAGS[n] for n, on in (("ssh_gate", ssh_gate),
                                               ("self_update", self_update),
                                               ("allow_reboot", allow_reboot)) if on]
+    if pqc_install is not None:      # #359: --allow-pqc-install / --no-allow-pqc-install
+        settings.append((*CONFIG_FLAGS["pqc_install"], bool(pqc_install)))
     # The authorized_keys lines go last: when an earlier step fails, the
     # console's keys still work the old way and nothing points at a gate
     # that is not ready.
     try:
+        signing = None
+        if trusted_signers or no_trusted_signer or fleet is not None or clear_policy:
+            signing = step_signing(env, plan, add=trusted_signers or [],
+                                   remove=no_trusted_signer, fleet=fleet,
+                                   clear_policy=clear_policy, dry_run=dry_run)
+        if pqc_install:
+            step_pqc_deps(env, plan, dry_run)
         if settings:
             step_config(env, plan, settings, dry_run, now)
         if fail2ban_ignore:
@@ -683,7 +811,19 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
     changed = [a for a in plan.actions if a["action"] in ("create", "update")]
     if changed and not dry_run:
         _record(env, now, changed)
-    return {"dry_run": dry_run, "changed": bool(changed), "actions": plan.actions}
+    out = {"dry_run": dry_run, "changed": bool(changed), "actions": plan.actions}
+    if signing is not None:
+        out["signing"] = signing
+    if pqc_install is not None:
+        # what the console checks (#359); in a dry run, what it would be
+        deps = next((a for a in plan.actions if a["kind"] == "pqc_deps"), None)
+        out["pqc_remote_install"] = bool(pqc_install)
+        out["pqc_installable"] = bool(pqc_install) and not (
+            deps and deps["action"] == "unsupported")
+        out["pqc_reason"] = (None if out["pqc_installable"] else
+                             deps["reason"] if deps and deps["action"] == "unsupported"
+                             else "not allowed on this host")
+    return out
 
 
 def _record(env: Env, now: datetime, changed: list[dict]) -> None:

@@ -361,6 +361,10 @@ class Config:
     load_error: str | None = None
     # Settings in the file that were ignored (unknown / wrong table, #186).
     warnings: list[str] = field(default_factory=list)
+    # Signed policy (#361): where each policy-settable key came from
+    # ("policy" / "config" / "default"), and why policy.toml was not used.
+    policy_source: dict = field(default_factory=dict)
+    policy_error: str | None = None
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Config:
@@ -391,7 +395,27 @@ class Config:
     @classmethod
     def _from_file(cls, p: Path) -> Config:
         data = tomllib.loads(p.read_text())
-        return cls.from_dict(data)
+        source, perr = {}, None
+        from .policy import BY_CONFIG, read_policy
+
+        for (t, k) in BY_CONFIG:
+            source[f"{t}.{k}"] = "config" if k in (data.get(t) or {}) else "default"
+        pol = p.parent / "policy.toml"
+        if pol.is_file():          # laid over config.toml, policy keys only (#361)
+            try:
+                values = read_policy(pol)
+                trial = {t: dict(v) if isinstance(v, dict) else v for t, v in data.items()}
+                for (t, k), v in values.items():
+                    trial.setdefault(t, {})[k] = v
+                cls.from_dict(trial)            # a bad policy.toml never breaks config
+                data = trial
+                for (t, k) in values:
+                    source[f"{t}.{k}"] = "policy"
+            except (OSError, ValueError, TypeError) as e:
+                perr = f"policy.toml ignored: {type(e).__name__}"
+        cfg = cls.from_dict(data)
+        cfg.policy_source, cfg.policy_error = source, perr
+        return cfg
 
     @classmethod
     def from_dict(cls, data: dict) -> Config:

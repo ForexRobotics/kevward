@@ -176,6 +176,19 @@ When pqc-compass is installed at `[pqc] path` (default
 ```
 
 It is absent when pqc-compass is not installed or its path is not safe.
+
+Separately, and also before pqc-compass is installed, `gate.capabilities`
+has a top-level `pqc` (#359) so the console can tell whether `pqc.install`
+would be accepted:
+
+```json
+"pqc": {"remote_install": false, "installable": false,
+        "reason": "not allowed on this host: run `kevward setup --allow-pqc-install` (admin login)"}
+```
+
+`reason` (null when installable): not allowed, Python below 3.10,
+python3-venv missing, or truthgate in lockdown. It is a hint computed without
+running anything; `pqc.install` checks again before it acts.
 `version` / `schema_version` come from the last saved result (or what
 `pqc.install` recorded); `gate.capabilities` never runs pqc-compass.
 `last_run` is `null` before the first run.
@@ -191,7 +204,10 @@ It is absent when pqc-compass is not installed or its path is not safe.
   when its path is unsafe, `not_found` before the first run / for a day
   without a result.
 - `pqc.install` / `pqc.uninstall` need `[pqc] remote_install = true` in the
-  host's config (`forbidden` otherwise). `pqc.install` creates the venv with
+  host's config (`forbidden` otherwise, naming `kevward setup
+  --allow-pqc-install`). The key is never writable through the gate; the
+  admin path (`kevward setup --allow-pqc-install`, #359) sets it and installs
+  `python3-venv`. `pqc.install` creates the venv with
   the system `python3 -m venv`, then `pip install --isolated pqc-compass==<version>`
   from PyPI, checks the version, byte-compiles, makes the tree root-owned and
   not group/world-writable, and starts a first run. Versions below
@@ -204,6 +220,77 @@ It is absent when pqc-compass is not installed or its path is not safe.
   previous `pqc.refresh` / `pqc.install`: `conflict`.
 - The daily run happens inside `kevward report`; a failed or timed-out run
   keeps the previous result and `last_run.ok` is `false` with `error`.
+
+## Signed policy: `policy.apply` (operate + signature) (#361)
+
+Settings the console may change on every host with one signature; the gate
+key alone still changes nothing. The signature is truthgate's composite
+ML-DSA-65 + Ed25519 (see truthgate `docs/signing.md`: prefix, label, SHA-512
+pre-hash, 1984-byte public key, 3373-byte signature, fingerprint `sha256:` +
+hex of SHA-256 over the public key) with **ctx `kevward/v1/policy`**.
+Verification needs `cryptography>=48` (`pip install "kevward[policy]"`).
+
+**Trust anchor** (admin path, once): `kevward setup --trusted-signer sha256:… --fleet fr-<16 a-z0-9>`
+writes `/etc/kevward/signing.toml` and creates kevward's host id
+(`/var/lib/kevward/host-id`, 32 hex). `--trusted-signer` is repeatable (key
+rotation); `--no-trusted-signer [sha256:…]` stops trusting one key (all
+without a value) — the applied policy stays; `--clear-policy` removes it (the
+last serial is kept, so an older policy cannot come back).
+
+**Request**
+
+```json
+{"op": "policy.apply",
+ "args": {"payload": "<base64 of the JSON bytes {\"set\": {...}}>", "dry_run": false},
+ "signed": {"statement": "kevward-signed/v1\nkind: policy\n…",
+            "public_key": "<base64, 1984 bytes>", "signature": "<base64, 3373 bytes>"}}
+```
+
+The statement (exact bytes signed; ASCII, LF after every line, these lines in
+this order, each once):
+
+```
+kevward-signed/v1
+kind: policy
+fleet: fr-0123456789abcdef
+host: *                                  (or one host id)
+serial: 7
+not_before: 2026-12-07T03:00:00Z
+not_after: 2026-12-07T04:00:00Z
+payload: sha256:<SHA-256 of the payload bytes>
+```
+
+**Keys a policy may set**: `reboot.allow`, `self_update.enabled`,
+`pqc.remote_install` (bool); `pqc.keep_days` (1-3650); `report.lang`
+(`en`/`ja`/`de`); `self_update.min_version`, `pqc.min_version` (may only be
+raised). Any other key refuses the whole policy. A policy is the whole desired
+state: a key the previous policy set and this one does not goes back to
+config.toml's value.
+
+**Checks, in order** (nothing is changed on any failure; `forbidden` +
+`reason`, like truthgate): `signature_malformed`, `signature_key_not_trusted`,
+`signature_invalid`, `signature_wrong_kind`, `signature_wrong_fleet`,
+`signature_wrong_host`, `signature_not_yet_valid` / `signature_expired`
+(`not_before − 300 s ≤ now ≤ not_after`; with `host_time`, `not_before`,
+`not_after`, `clock_synchronized`, `hint`), `signature_replayed` (serial not
+above the last accepted; `last_serial`), `signature_payload_mismatch`. Then
+the payload: `bad_request` / `payload_malformed`, or `policy_rejected_keys`
+(with `keys`). No `cryptography`: `precondition_failed` /
+`signature_unsupported`.
+
+**Result**: `{dry_run, serial, signer, fleet, accepted, keys: [{key, current,
+new, accepted, reason, source, revert?}]}`; applied: also `applied, applied_at,
+changes: [{key, old, new}], policy_file`. `dry_run: true` runs every check and
+writes nothing.
+
+An accepted policy replaces `/etc/kevward/policy.toml` (read over config.toml
+for these keys only; a broken file is ignored, never the config), and is
+recorded in the change log and syslog with `signed: true`, signer and serial.
+
+**`gate.capabilities` → `policy`**: `{serial, signer, applied_at, fleet,
+host_id, trusted_signers, accepting, signing_supported, clock_synchronized,
+policy_error, keys: {"reboot.allow": {"value": true, "source":
+"policy"|"config"|"default"}, …}}`. A key set by policy shadows `config.set`.
 
 ## Relay (kevward → truthgate)
 
