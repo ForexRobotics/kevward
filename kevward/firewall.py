@@ -690,6 +690,94 @@ def add_elements(ips: list[str], ttl_s: int) -> tuple[int, list[str]]:
     return added, errors
 
 
+def refresh_script(ips: list[str], ttl_s: int) -> str:
+    """One nft transaction that gives IPs already in the evidence sets a fresh
+    timeout: ``add element`` leaves an existing element's timer alone, so each
+    is deleted and re-added in the same batch (no moment without it). Pure."""
+    lines: list[str] = []
+    for setname, group in ((SET4, [ip for ip in ips if ":" not in ip]),
+                           (SET6, [ip for ip in ips if ":" in ip])):
+        if not group:
+            continue
+        lines.append(f"delete element inet {TABLE} {setname} {{ {', '.join(group)} }}")
+        lines.append(f"add element inet {TABLE} {setname} {{ "
+                     + ", ".join(f"{ip} timeout {ttl_s}s" for ip in group) + " }")
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def refresh_elements(ips: list[str], ttl_s: int) -> tuple[int, list[str]]:
+    """Fresh TTL for IPs already blocked (still backed by evidence). Returns
+    (refreshed, errors)."""
+    script = refresh_script(ips, ttl_s)
+    if not script:
+        return 0, []
+    r = _nft(["-f", "-"], input_=script)
+    return (len(ips), []) if r.ok else (0, [r.err.strip() or "refresh failed"])
+
+
+def evidence_size(sizes: dict | None) -> int | None:
+    """Entries in the evidence sets (blocklist4 + blocklist6), None if unknown."""
+    if not isinstance(sizes, dict) or (SET4 not in sizes and SET6 not in sizes):
+        return None
+    return int(sizes.get(SET4) or 0) + int(sizes.get(SET6) or 0)
+
+
+def evidence_drop_findings(prev_sizes: dict | None, sizes: dict | None,
+                           banned_now: int, in_use: bool) -> list:
+    """MEDIUM when the evidence blocklist emptied or more than halved since the
+    previous report, or is empty while fail2ban has IPs banned on a host that
+    uses it (2026-12-05: it expired silently, all at once). Pure."""
+    from .model import Finding, FindingKind, Severity
+
+    now = evidence_size(sizes)
+    if not in_use or now is None:
+        return []
+    before = evidence_size(prev_sizes)
+    fix = "Run `sudo kevward firewall apply --yes` to refill it from the evidence."
+    if before is not None and before >= 10 and now == 0:
+        title = f"kevward evidence blocklist emptied (was {before})"
+    elif before is not None and before >= 20 and now < before / 2:
+        title = f"kevward evidence blocklist dropped from {before} to {now}"
+    elif now == 0 and banned_now > 0:
+        title = (f"kevward evidence blocklist is empty although fail2ban has "
+                 f"{banned_now} IP(s) banned")
+    else:
+        return []
+    return [Finding("firewall", FindingKind.CONFIG, Severity.MEDIUM, title,
+                    detail="Entries expire after [firewall] ttl_days; they are topped up "
+                           "with each report when [firewall] refresh_daily is on. " + fix)]
+
+
+def top_up(*, ttl_days: float, min_sshd: int, extra_allow: list[str],
+           block: list[str], persist: bool, allow_gateway: bool = True,
+           gateways=None) -> dict | None:
+    """The daily top-up (run with the report): add new evidence IPs, give the
+    ones still backed by evidence a fresh TTL, and save the ruleset. Only on a
+    host where the blocklist is in use and the table is loaded (a missing table
+    is the report's own finding, #243). Never raises."""
+    try:
+        if not (nft_available() and is_root() and in_use()):
+            return None
+        if not _nft(["list", "table", "inet", TABLE]).ok:
+            return None
+        gws = (gateways if gateways is not None else multipass_gateways()) \
+            if allow_gateway else []
+        allow = list(extra_allow) + [g for g in gws if g not in extra_allow]
+        data = _plan_data(min_sshd, allow, block)
+        ttl = ttl_seconds(ttl_days)
+        added, errors = add_elements([c.ip for c in data["to_add"]], ttl)
+        keep = [ip for ip in data["already_present"] if ip not in data["cidr_covered"]]
+        refreshed, rerr = refresh_elements(keep, ttl)
+        errors += rerr
+        saved = None
+        if persist and (added or refreshed):
+            saved, _msg = persist_ruleset()
+        return {"added": added, "refreshed": refreshed, "persisted": saved,
+                "errors": errors}
+    except Exception as e:  # noqa: BLE001 - a top-up must never break a report
+        return {"added": 0, "refreshed": 0, "persisted": None, "errors": [str(e)[:200]]}
+
+
 def flush_table() -> tuple[bool, str]:
     if not nft_available():
         return False, "nftables (nft) not found"
@@ -963,12 +1051,19 @@ def run_cli(action: str, *, ttl_days: float, min_sshd: int,
         apply_allowset(allow_cidrs)
         perm_added, perm_err = apply_blockset(block)
         added, errors = add_elements([c.ip for c in to_add], ttl_seconds(ttl_days))
-        errors += perm_err
+        # IPs already blocked and still backed by evidence get a fresh TTL;
+        # otherwise everything loaded at boot expires on the same day
+        # (2026-12-05: 14 days after a reboot, nothing left).
+        keep = [ip for ip in data["already_present"] if ip not in data["cidr_covered"]]
+        refreshed, rerr = refresh_elements(keep, ttl_seconds(ttl_days))
+        errors += perm_err + rerr
         # Evidence entries a permanent CIDR now covers are redundant: drop them
         # so `firewall list` shows what is actually new (still blocked by CIDR).
         pruned, prune_err = prune_covered(sorted(set(block) | set(current_block_cidrs())))
         errors += prune_err
         print(f"added {added} IP(s) to the kevward blocklist (nft inet {TABLE}).")
+        if refreshed:
+            print(f"refreshed the TTL of {refreshed} IP(s) still backed by evidence.")
         mark_in_use(persist=persist)
         if pruned:
             print(f"pruned {pruned} IP(s) already covered by a permanent CIDR block.")

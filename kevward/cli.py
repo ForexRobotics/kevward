@@ -459,7 +459,16 @@ def _cmd_report(args) -> Path:
     cfg = _mkconfig(args)
     result = run_engine(cfg, do_apply=False, dry_run=True)
     host_terms = detected_kev_terms(cfg.policy.services or None)
+    # Top up the evidence blocklist before reading its size (2026-12-05).
+    fw_refresh = None
+    if cfg.firewall.refresh_daily:
+        from . import firewall as _fw
+        fwc = cfg.firewall
+        fw_refresh = _fw.top_up(ttl_days=fwc.ttl_days, min_sshd=fwc.min_sshd_failures,
+                                extra_allow=list(fwc.allow), block=list(fwc.block),
+                                persist=fwc.persist, allow_gateway=fwc.allow_gateway)
     result.attackers = _collect_attackers(args.trends, host_terms, cfg)
+    result.attackers["firewall_refresh"] = fw_refresh
     try:
         # a jail that counts nothing while sshd keeps failing (#336)
         f2b_fs = fail2ban.jail_findings(
@@ -504,6 +513,15 @@ def _cmd_report(args) -> Path:
         # kernel CVEs with no fix yet that undermine the firewall (#334)
         from .firewall_watch import host_findings as _fw_watch
         fwf += _fw_watch()
+        # the evidence blocklist emptied or shrank (2026-12-05)
+        from .firewall import evidence_drop_findings
+        from .reporting.changes import load_previous
+        _prev = load_previous(out.with_suffix(".json")) or {}
+        _att = result.attackers or {}
+        fwf += evidence_drop_findings(
+            (_prev.get("attackers") or {}).get("firewall_sizes"), _att.get("firewall_sizes"),
+            int((_att.get("fail2ban") or {}).get("live_total") or 0),
+            bool((_att.get("firewall_state") or {}).get("in_use")))
         if fwf:
             result.services.append(_SR(service="firewall", present=True, findings=fwf))
     except Exception:
