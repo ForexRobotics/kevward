@@ -309,6 +309,7 @@ CONFIG_FLAGS = {
     "ssh_gate": ("ssh_gate", "enabled"),
     "self_update": ("ssh_gate", "self_update"),
     "allow_reboot": ("policy", "allow_reboot"),
+    "pqc_install": ("pqc", "remote_install"),
 }
 
 
@@ -329,17 +330,18 @@ def step_config(env: Env, plan: Plan, settings: list[tuple[str, str]], dry_run: 
         raise GateError("bad_request", f"{path} has ignored settings; fix them first: "
                         + "; ".join(current.warnings))
     todo = []
-    for table, key in settings:
-        if getattr(getattr(current, table), key) is True:
-            plan.add("config", path, "unchanged", key=f"{table}.{key}")
+    for table, key, *rest in settings:
+        value = rest[0] if rest else True
+        if getattr(getattr(current, table), key) is value:
+            plan.add("config", path, "unchanged", key=f"{table}.{key}", value=value)
         else:
-            todo.append((table, key))
+            todo.append((table, key, value))
     if not todo:
         return
-    for table, key in todo:
-        data.setdefault(table, {})[key] = True
+    for table, key, value in todo:
+        data.setdefault(table, {})[key] = value
         plan.add("config", path, "update" if raw else "create", key=f"{table}.{key}",
-                 value=True)
+                 value=value)
     if dry_run:
         return
     text = to_toml(data)
@@ -347,6 +349,47 @@ def step_config(env: Env, plan: Plan, settings: list[tuple[str, str]], dry_run: 
     validate_candidate(path, text)
     backup = replace_config(path, raw, text, now)
     plan.actions[-1]["backup"] = str(backup) if backup else None
+
+
+PQC_VENV_PACKAGE = "python3-venv"
+
+
+def step_pqc_deps(env: Env, plan: Plan, dry_run: bool) -> None:
+    """``--allow-pqc-install`` (#359): what pqc.install needs from the OS.
+    Python 3.10+ is required and never installed from here (``unsupported``);
+    python3-venv is apt-installed when missing, since this is the admin's
+    path (ssh-gate's pqc.install never runs apt)."""
+    from .gate_pqc import MIN_PYTHON, SYSTEM_PYTHON
+    from .util import run as _run
+
+    runner = env.runner or _run
+    r = runner([SYSTEM_PYTHON, "-I", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+               timeout=30)
+    v = (r.out or "").strip()
+    if r.rc != 0 or not re.fullmatch(r"\d+\.\d+", v) \
+            or tuple(int(x) for x in v.split(".")) < MIN_PYTHON:
+        plan.add("pqc_deps", SYSTEM_PYTHON, "unsupported", python=v or None,
+                 reason=f"PQC Compass needs Python {'.'.join(map(str, MIN_PYTHON))}+"
+                        + (f", this host has {v}" if v else ""))
+        return
+    r = runner([SYSTEM_PYTHON, "-I", "-c", "import ensurepip, venv"], timeout=30)
+    if r.rc == 0:
+        plan.add("pqc_deps", PQC_VENV_PACKAGE, "unchanged", python=v)
+        return
+    if not Path("/usr/bin/apt-get").exists() and env.runner is None:
+        plan.add("pqc_deps", PQC_VENV_PACKAGE, "unsupported", python=v,
+                 reason="python3-venv is missing and this host has no apt-get")
+        return
+    plan.add("pqc_deps", PQC_VENV_PACKAGE, "install", python=v)
+    if dry_run:
+        return
+    r = runner(["apt-get", "install", "-y", "--no-install-recommends", PQC_VENV_PACKAGE],
+               timeout=600, env={"DEBIAN_FRONTEND": "noninteractive",
+                                 "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+    if r.rc != 0:
+        raise GateError("internal", "apt-get install python3-venv failed: "
+                        + ((r.err or r.out or "").strip()[-300:] or f"exit {r.rc}"))
+    plan.actions[-1]["action"] = "create"
 
 
 def step_timer(env: Env, plan: Plan, dry_run: bool, at: str | None = None,
@@ -618,6 +661,7 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
           operate_key: str | None = None, ssh_gate: bool = False, timer: bool = False,
           fail2ban_ignore: list[str] | None = None, refresh: bool = False,
           self_update: bool = False, allow_reboot: bool = False,
+          pqc_install: bool | None = None,
           timer_at: str | None = None, timer_jitter: str | None = None,
           check_firewall: bool = True, key_prefix: str = KEY_PREFIX,
           dry_run: bool = False, env: Env | None = None) -> dict:
@@ -632,9 +676,10 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
     if console_user and not _USER.match(console_user):
         raise GateError("bad_request", f"invalid user name: {console_user!r}")
     if not (read_key or operate_key or ssh_gate or timer or fail2ban_ignore or refresh
-            or self_update or allow_reboot):
+            or self_update or allow_reboot or pqc_install is not None):
         raise GateError("bad_request", "nothing to do: give --read-key, --operate-key, "
-                        "--ssh-gate, --self-update, --allow-reboot, --timer, "
+                        "--ssh-gate, --self-update, --allow-reboot, --allow-pqc-install, "
+                        "--no-allow-pqc-install, --timer, "
                         "--fail2ban-ignore or --refresh")
     if not dry_run and not is_root():
         raise GateError("forbidden", "kevward setup must run as root (sudo)")
@@ -655,10 +700,14 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
     settings = [CONFIG_FLAGS[n] for n, on in (("ssh_gate", ssh_gate),
                                               ("self_update", self_update),
                                               ("allow_reboot", allow_reboot)) if on]
+    if pqc_install is not None:      # #359: --allow-pqc-install / --no-allow-pqc-install
+        settings.append((*CONFIG_FLAGS["pqc_install"], bool(pqc_install)))
     # The authorized_keys lines go last: when an earlier step fails, the
     # console's keys still work the old way and nothing points at a gate
     # that is not ready.
     try:
+        if pqc_install:
+            step_pqc_deps(env, plan, dry_run)
         if settings:
             step_config(env, plan, settings, dry_run, now)
         if fail2ban_ignore:
@@ -683,7 +732,17 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
     changed = [a for a in plan.actions if a["action"] in ("create", "update")]
     if changed and not dry_run:
         _record(env, now, changed)
-    return {"dry_run": dry_run, "changed": bool(changed), "actions": plan.actions}
+    out = {"dry_run": dry_run, "changed": bool(changed), "actions": plan.actions}
+    if pqc_install is not None:
+        # what the console checks (#359); in a dry run, what it would be
+        deps = next((a for a in plan.actions if a["kind"] == "pqc_deps"), None)
+        out["pqc_remote_install"] = bool(pqc_install)
+        out["pqc_installable"] = bool(pqc_install) and not (
+            deps and deps["action"] == "unsupported")
+        out["pqc_reason"] = (None if out["pqc_installable"] else
+                             deps["reason"] if deps and deps["action"] == "unsupported"
+                             else "not allowed on this host")
+    return out
 
 
 def _record(env: Env, now: datetime, changed: list[dict]) -> None:
