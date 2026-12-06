@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.0
 
 - **PQC Compass integration (#356).** kevward installs, runs and serves
   [pqc-compass](https://pypi.org/project/pqc-compass/) as a separate program,
