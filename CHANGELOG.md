@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.31.0
 
 - **Reboot after updates kevward would apply (#372).** `reboot_after_updates`
   (`in_scope` / `out_of_scope` / null) and `reboot_after_packages` in
