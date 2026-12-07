@@ -304,3 +304,18 @@ def test_setup_installs_cryptography_when_missing(tmp_path):
     assert pkg["action"] == "create" and pkg["requirement"] == "cryptography>=48"
     assert calls[0][-1] == "cryptography>=48" and "--isolated" in calls[0]
     assert calls[0][0] == str(tmp_path / "opt" / "bin" / "python")
+
+
+def test_auto_install_policy_starts_ensure(host):
+    etc, state, opts = host
+    started = []
+    opts["ensure_starter"] = lambda etc_dir: started.append(etc_dir) or {"started": True,
+                                                                          "unit": "u"}
+    r = call(host, request({"pqc.auto_install": "0.6.0", "pqc.install_deps": True}))
+    assert r["ok"], r
+    assert r["data"]["pqc_ensure"] == {"started": True, "unit": "u"} and started == [etc]
+    c = Config.load(etc / "config.toml")
+    assert c.pqc.auto_install == "0.6.0" and c.pqc.install_deps is True
+    r = call(host, request({"pqc.auto_install": None}, serial=2))
+    assert r["ok"] and "pqc_ensure" not in r["data"] and len(started) == 1
+    assert Config.load(etc / "config.toml").pqc.auto_install == ""

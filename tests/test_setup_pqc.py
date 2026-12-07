@@ -147,7 +147,8 @@ def test_install_status():
     st = gp.install_status(off, py=(3, 12), have_venv=lambda: True)
     assert st["remote_install"] is False and st["installable"] is False
     assert "--allow-pqc-install" in st["reason"]
-    assert gp.install_status(on, py=(3, 12), have_venv=lambda: True) == {
+    st = gp.install_status(on, py=(3, 12), have_venv=lambda: True)
+    assert {k: st[k] for k in ("remote_install", "installable", "reason")} == {
         "remote_install": True, "installable": True, "reason": None}
     assert "3.8" in gp.install_status(on, py=(3, 8), have_venv=lambda: True)["reason"]
     assert "python3-venv" in gp.install_status(on, py=(3, 12),

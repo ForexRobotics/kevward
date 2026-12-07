@@ -153,3 +153,5 @@ min_sshd_failures = 20     # sshd failures for an IP to qualify (bans always do)
 # timeout_s = 600            # 30-7200; the previous result is kept on timeout
 # targets = []               # also probe these over the network, e.g. ["example.com:443"]
 # keep_days = 30             # 1-3650
+# auto_install = ""         # keep this version installed (set by a signed policy, #363)
+# install_deps = false       # let auto_install apt-install python3-venv

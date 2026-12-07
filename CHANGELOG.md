@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Signed policy phase 2 (#363): `pqc.auto_install` / `pqc.install_deps`.**
+  A policy states the PQC Compass version every host should have; `kevward pqc
+  ensure` (in its own unit, right after the policy and with each morning
+  report until done) installs it, with python3-venv from apt when
+  `pqc.install_deps` allows. `gate.capabilities.pqc` reports `state`
+  (`installed` / `pending` / `unsupported` / `held` / `off`) and why.
 - **Signed policies (#361).** `kevward setup --trusted-signer sha256:… --fleet fr-…`
   places the console's signing key once; ssh-gate `policy.apply` (operate +
   composite ML-DSA-65 + Ed25519 signature, truthgate's format, ctx

@@ -261,9 +261,22 @@ payload: sha256:<SHA-256 of the payload bytes>
 ```
 
 **Keys a policy may set**: `reboot.allow`, `self_update.enabled`,
-`pqc.remote_install` (bool); `pqc.keep_days` (1-3650); `report.lang`
-(`en`/`ja`/`de`); `self_update.min_version`, `pqc.min_version` (may only be
-raised). Any other key refuses the whole policy. A policy is the whole desired
+`pqc.remote_install`, `pqc.install_deps` (bool); `pqc.keep_days` (1-3650);
+`report.lang` (`en`/`ja`/`de`); `pqc.auto_install` (`"0.6.0"`, not below
+`pqc.min_version`, or `null` = off); `self_update.min_version`,
+`pqc.min_version` (may only be raised).
+
+`pqc.auto_install` (#363) is a desired state: when an applied policy sets it,
+`policy.apply` starts `kevward pqc ensure` in a transient unit
+(`kevward-pqc-install-*.service`; result key `pqc_ensure`), and each morning
+report starts it again until the host has that version. `ensure` installs
+like `pqc.install` (no `remote_install` needed: the signature is the
+permission); with `pqc.install_deps: true` it apt-installs `python3-venv`
+when missing. Its state is in `gate.capabilities.pqc`: `state` = `off` /
+`installed` / `pending` (not yet, or the last attempt failed — retried) /
+`unsupported` (Python below 3.10, or no python3-venv without
+`pqc.install_deps`) / `held` (truthgate in lockdown), with `state_reason`,
+`checked_at`, `auto_install`, `install_deps`. Any other key refuses the whole policy. A policy is the whole desired
 state: a key the previous policy set and this one does not goes back to
 config.toml's value.
 

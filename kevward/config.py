@@ -246,6 +246,10 @@ class PqcConfig:
     targets: list[str] = field(default_factory=list)
     # Keep one result per day for this many days.
     keep_days: int = 30
+    # Keep this version installed (#363); "" = off. Set by a signed policy.
+    auto_install: str = ""
+    # May the auto install apt-install python3-venv when it is missing (#363).
+    install_deps: bool = False
 
     def __post_init__(self) -> None:
         import re
@@ -256,6 +260,11 @@ class PqcConfig:
             raise ValueError("pqc.path must be an absolute path")
         if not re.fullmatch(r"\d+\.\d+\.\d+", str(self.min_version)):
             raise ValueError("pqc.min_version must look like 0.6.0")
+        if self.auto_install != "" and not re.fullmatch(r"\d+\.\d+\.\d+",
+                                                        str(self.auto_install)):
+            raise ValueError('pqc.auto_install must look like 0.6.0, or "" (off)')
+        if not isinstance(self.install_deps, bool):
+            raise ValueError("pqc.install_deps must be true or false")
         for name, lo, hi in (("timeout_s", 30, 7200), ("keep_days", 1, 3650)):
             v = getattr(self, name)
             if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
