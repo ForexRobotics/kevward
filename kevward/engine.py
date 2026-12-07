@@ -50,6 +50,9 @@ class RunResult:
     # A shutdown/reboot already scheduled with logind (#114):
     # {"state": "scheduled"|"none"|"unknown", "at": ISO UTC, "mode": ...}.
     reboot_schedule: dict = field(default_factory=lambda: {"state": "unknown"})
+    # Which pending updates need a reboot, split by whether kevward's apply
+    # would install them (#372): {"in_scope": [...], "out_of_scope": [...]}.
+    reboot_after: dict = field(default_factory=dict)
     # Which config file was used (None = defaults) and why it was unusable.
     config_source: str | None = None
     config_error: str | None = None
@@ -72,10 +75,28 @@ class RunResult:
         return reboot_kind(self.reboot_packages) if self.reboot_pending else ""
 
     @property
+    def reboot_after_updates(self) -> str | None:
+        """'in_scope' | 'out_of_scope' | None (#372)."""
+        if self.reboot_after.get("in_scope"):
+            return "in_scope"
+        if self.reboot_after.get("out_of_scope"):
+            return "out_of_scope"
+        return None
+
+    @property
+    def reboot_after_packages(self) -> list[str]:
+        scope = self.reboot_after_updates
+        return list(self.reboot_after.get(scope) or []) if scope else []
+
+    @property
     def reboot_status(self) -> str:
-        """'now' | 'after-updates' | 'no' (for display)."""
+        """'now' | 'after-updates' | 'after-excluded-updates' | 'no' (for
+        display). 'after-excluded-updates': only updates this host's apply
+        policy leaves out (e.g. minor with apply_minor off) need one (#372)."""
         if self.reboot_pending:
             return "now"
+        if self.reboot_after_updates == "out_of_scope":
+            return "after-excluded-updates"
         return "after-updates" if self.reboot_required else "no"
 
     def to_dict(self) -> dict[str, Any]:
@@ -89,6 +110,8 @@ class RunResult:
             "reboot_pending": self.reboot_pending,
             "reboot_packages": self.reboot_packages,
             "reboot_kind": self.reboot_kind,
+            "reboot_after_updates": self.reboot_after_updates,
+            "reboot_after_packages": self.reboot_after_packages,
             "reboot_scheduled": (self.reboot_schedule.get("at")
                                  if self.reboot_schedule.get("state") == "scheduled" else None),
             "reboot_schedule_state": self.reboot_schedule.get("state", "unknown"),
@@ -544,6 +567,7 @@ def run(cfg: Config, do_apply: bool = False, dry_run: bool = True,
         )
     from .plugins import _apt
 
+    result.reboot_after = reboot_scope(result.services, cfg)
     result.apt_refresh = dict(_apt.REFRESH or {})
     stale = apt_refresh_findings(result.apt_refresh) + [
         f for f in updaters if f.service == "apt"]
@@ -554,3 +578,28 @@ def run(cfg: Config, do_apply: bool = False, dry_run: bool = True,
         else:
             result.services.append(ServiceReport(service="apt", present=True, findings=stale))
     return result
+
+
+def reboot_scope(services, cfg) -> dict:
+    """Packages of pending updates that need a reboot, split by whether
+    kevward's apply would install them (#372) — the plan's own rule: per
+    service, security updates with apply_security, minor with apply_minor.
+    Pure over the findings."""
+    from .plugins._apt import change_needs_reboot
+
+    inn: set[str] = set()
+    out: set[str] = set()
+    for s in services:
+        sp = cfg.policy.for_service(s.service)
+        for f in s.findings:
+            if not f.reboot_required:
+                continue
+            kind = f.kind if isinstance(f.kind, str) else f.kind.value
+            refs = [p for p in f.refs if change_needs_reboot(p)] or list(f.refs)
+            if kind == "minor_upgrade":
+                (inn if sp.apply_minor else out).update(refs)
+            elif kind == "security_update":
+                (inn if sp.apply_security else out).update(refs)
+            else:
+                inn.update(refs)        # not an update kevward gates: count it
+    return {"in_scope": sorted(inn), "out_of_scope": sorted(out - inn)}

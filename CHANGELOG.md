@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Reboot after updates kevward would apply (#372).** `reboot_after_updates`
+  (`in_scope` / `out_of_scope` / null) and `reboot_after_packages` in
+  report.json; the header says "only after updates excluded by this host's
+  settings" when only e.g. minor updates with `apply_minor` off need a reboot
+  (noble's 6.8.0-155 kernel), instead of "after pending updates".
+  `reboot_required` is unchanged.
+- **Real last-24h source lists (#371).** The lists under "last 24 h" were every
+  rotated log (weeks) and barely changed. fail2ban and sshd now show the last
+  24 h first (`top_offenders_24h`, `ban_events_24h`, `ssh_failed_logins_24h`),
+  with the all-logs list folded and labelled with its span.
+- The fail2ban sshd jail line shows `bantime` / `findtime` / `maxretry` ("ban 10
+  min · 5 failures in 10 min") and why "banned now" is 0 (#371).
 - **Signed policy phase 2 (#363): `pqc.auto_install` / `pqc.install_deps`.**
   A policy states the PQC Compass version every host should have; `kevward pqc
   ensure` (in its own unit, right after the policy and with each morning

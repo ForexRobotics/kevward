@@ -26,6 +26,7 @@ INDIRECT = [
     "security_update", "minor_upgrade", "config", "vulnerability",
     "applicable", "fixed", "possible", "unchecked", "n/a (config)", "n/a (release)",
     "YES", "no", "after pending updates", "none", "unknown",
+    "only after updates excluded by this host's settings",
     "({n} entry)", "({n} entries)", "n/a on this host", "why",
     "No package or config findings (audit indicators are listed below).", "No findings.",
     "{line} — matched <code>[audit] allowed_outbound</code>",

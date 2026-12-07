@@ -156,6 +156,9 @@ def _print_findings(result, use_json: bool) -> int:
             print(f"\n** reboot required{why} **")
         elif result.reboot_status == "after-updates":
             print("\n** reboot needed after applying pending updates **")
+        elif result.reboot_status == "after-excluded-updates":
+            print("\n(reboot needed only after updates this host's apply policy leaves out: "
+                  + ", ".join(result.reboot_after_packages[:5]) + ")")
     # Read-only: exit 0 whatever was found (docs/stability.md, exit codes).
     return 0
 

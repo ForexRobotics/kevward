@@ -94,6 +94,7 @@ def summarize_failures(lines, now: datetime) -> dict:
     report can say whether a big number is history or happening now.
     """
     counts: Counter = Counter()
+    counts24: Counter = Counter()      # per source, last 24 h (#371)
     first = last = None
     n24 = n7d = 0
     src24: set[str] = set()
@@ -116,6 +117,7 @@ def summarize_failures(lines, now: datetime) -> dict:
             if ts >= d1:
                 n24 += 1
                 src24.add(ip)
+                counts24[ip] += 1
     return {
         "counts": counts,
         "first": first,
@@ -123,6 +125,7 @@ def summarize_failures(lines, now: datetime) -> dict:
         "attempts_24h": n24,
         "attempts_7d": n7d,
         "sources_24h": len(src24),
+        "counts_24h": counts24,
     }
 
 
@@ -158,4 +161,7 @@ def collect(log_glob: str = "/var/log/auth.log*") -> dict:
         "ssh_attempts_24h": agg["attempts_24h"],
         "ssh_attempts_7d": agg["attempts_7d"],
         "ssh_sources_24h": agg["sources_24h"],
+        # The top sources of the last 24 h (#371); ssh_failed_logins above
+        # covers every rotated auth.log (weeks) and barely changes day to day.
+        "ssh_failed_logins_24h": agg["counts_24h"].most_common(50),
     }

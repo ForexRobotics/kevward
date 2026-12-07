@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..util import have, is_root, run
@@ -80,9 +81,7 @@ def currently_banned() -> dict[str, list[str]]:
     return {j: s["banned"] for j, s in jails_status().items()}
 
 
-def historical_bans(log_glob: str = "/var/log/fail2ban.log*") -> Counter:
-    """Count Ban events per IP across (possibly rotated) fail2ban logs."""
-    counts: Counter = Counter()
+def _log_lines(log_glob: str):
     import gzip
     from glob import glob
 
@@ -91,20 +90,50 @@ def historical_bans(log_glob: str = "/var/log/fail2ban.log*") -> Counter:
         try:
             opener = gzip.open if p.suffix == ".gz" else open
             with opener(p, "rt", errors="ignore") as fh:  # type: ignore[operator]
-                for line in fh:
-                    m = _BAN_LINE.search(line)
-                    if m:
-                        counts[m.group("ip")] += 1
+                yield from fh
         except OSError:
             continue
-    return counts
+
+
+def summarize_bans(lines, now: datetime) -> dict:
+    """Ban events per IP over ``lines`` (fail2ban.log, local time), all of
+    them and the last 24 h (#371), with the span the lines cover. Pure."""
+    counts: Counter = Counter()
+    counts24: Counter = Counter()
+    first = last = None
+    d1 = now - timedelta(days=1)
+    for line in lines:
+        m = _BAN_LINE.search(line)
+        if not m:
+            continue
+        ip = m.group("ip")
+        counts[ip] += 1
+        try:
+            ts = datetime.strptime(m.group("ts"), "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        first = ts if first is None or ts < first else first
+        last = ts if last is None or ts > last else last
+        if ts >= d1:
+            counts24[ip] += 1
+    return {"counts": counts, "counts_24h": counts24, "first": first, "last": last}
+
+
+def historical_bans(log_glob: str = "/var/log/fail2ban.log*") -> Counter:
+    """Count Ban events per IP across (possibly rotated) fail2ban logs."""
+    return summarize_bans(_log_lines(log_glob), datetime.now())["counts"]
+
+
+def ban_history(log_glob: str = "/var/log/fail2ban.log*") -> dict:
+    return summarize_bans(_log_lines(log_glob), datetime.now())
 
 
 def collect() -> dict:
     """Aggregate fail2ban telemetry for the report layer."""
     status = jails_status()
     live = {j: s["banned"] for j, s in status.items()}
-    hist = historical_bans()
+    bh = ban_history()
+    hist = bh["counts"]
     live_total = sum(len(v) for v in live.values())
     sshd = status.get("sshd")
     return {
@@ -116,6 +145,11 @@ def collect() -> dict:
         "live_by_jail": live,
         "live_total": live_total,
         "top_offenders": hist.most_common(50),
+        # The last 24 h (#371): top_offenders covers every rotated fail2ban.log.
+        "top_offenders_24h": bh["counts_24h"].most_common(50),
+        "ban_events_24h": sum(bh["counts_24h"].values()),
+        "history_start": bh["first"].isoformat(timespec="seconds") if bh["first"] else None,
+        "history_end": bh["last"].isoformat(timespec="seconds") if bh["last"] else None,
         "unique_ips": len(hist),
         "total_ban_events": sum(hist.values()),
     }

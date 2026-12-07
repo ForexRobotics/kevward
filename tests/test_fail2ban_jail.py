@@ -67,7 +67,9 @@ def test_collect_uses_one_status_call_per_jail(monkeypatch):
     monkeypatch.setattr(fb, "run", run)
     monkeypatch.setattr(fb, "have", lambda c: True)
     monkeypatch.setattr(fb, "is_root", lambda: True)
-    monkeypatch.setattr(fb, "historical_bans", lambda: fb.Counter())
+    monkeypatch.setattr(fb, "ban_history", lambda: {"counts": fb.Counter(),
+                                                    "counts_24h": fb.Counter(),
+                                                    "first": None, "last": None})
     d = fb.collect()
     assert d["sshd"]["total_failed"] == 62 and d["live_total"] == 0
     # one status call per jail, plus the sshd jail's settings (#353)
