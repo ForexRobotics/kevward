@@ -244,6 +244,22 @@ JA: dict[str, str] = {
     "Next steps:": "次にやること:",
     "since the previous run: {resolved} resolved · {new} new · {improved} improved":
         "前回の実行から: 解決 {resolved} 件 · 新規 {new} 件 · 改善 {improved} 件",
+    # --- #371 / #372 ---
+    "only after updates excluded by this host's settings":
+        "設定で対象外の更新を入れた場合のみ必要",
+    "all rotated logs{span}: top sources": "ローテートされたログすべて{span}: 送信元の上位",
+    "last 24 h: <b>{n}</b> ban events from <b>{s}</b> IPs":
+        "直近24時間: BAN <b>{n}</b> 回・<b>{s}</b> IP",
+    "No bans in the last 24 h.": "直近24時間の BAN はありません。",
+    "No sshd auth failures in the last 24 h.": "直近24時間の sshd 認証失敗はありません。",
+    "banned now is 0 because short bans have already expired":
+        "BAN 中が 0 なのは、短い BAN がすでに解けているため",
+    "ban permanent": "BAN 無期限",
+    "ban {span}": "BAN {span}",
+    "{n} failures in {span}": "{span} で {n} 回失敗",
+    "{n} d": "{n} 日",
+    "{n} min": "{n} 分",
+    "{n} s": "{n} 秒",
 }
 
 # German (requested with the console's L10N). Machine-assisted; native
@@ -542,6 +558,23 @@ DE: dict[str, str] = {
     "Next steps:": "Nächste Schritte:",
     "since the previous run: {resolved} resolved · {new} new · {improved} improved":
         "seit dem letzten Lauf: {resolved} gelöst · {new} neu · {improved} verbessert",
+    # --- #371 / #372 ---
+    "only after updates excluded by this host's settings":
+        "nur nach Updates, die die Einstellungen dieses Hosts ausschließen",
+    "all rotated logs{span}: top sources": "alle rotierten Logs{span}: häufigste Quellen",
+    "last 24 h: <b>{n}</b> ban events from <b>{s}</b> IPs":
+        "letzte 24 h: <b>{n}</b> Sperren von <b>{s}</b> IPs",
+    "No bans in the last 24 h.": "Keine Sperren in den letzten 24 h.",
+    "No sshd auth failures in the last 24 h.":
+        "Keine sshd-Anmeldefehler in den letzten 24 h.",
+    "banned now is 0 because short bans have already expired":
+        "derzeit 0 gesperrt, weil kurze Sperren schon abgelaufen sind",
+    "ban permanent": "Sperre dauerhaft",
+    "ban {span}": "Sperre {span}",
+    "{n} failures in {span}": "{n} Fehlversuche in {span}",
+    "{n} d": "{n} T",
+    "{n} min": "{n} min",
+    "{n} s": "{n} s",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"ja": JA, "de": DE}

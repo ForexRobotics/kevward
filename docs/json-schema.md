@@ -33,6 +33,8 @@ Other keys of a finding (apt details) may be present.
 | `reboot_required`, `reboot_pending` | bool | no |
 | `reboot_packages` | list of string | no |
 | `reboot_kind` | `kernel` / `userspace` / `""` | no |
+| `reboot_after_updates` | `in_scope` (an update kevward's apply would install needs a reboot) / `out_of_scope` (only updates this host's apply policy leaves out, e.g. minor with `apply_minor` off) / null (#372). `reboot_required` keeps its meaning. | yes |
+| `reboot_after_packages` | list of the packages behind `reboot_after_updates` (#372) | no (empty) |
 | `reboot_scheduled` | string | yes |
 | `reboot_schedule_state` | `scheduled` / `none` / `unknown` | no |
 | `config_source`, `config_error` | string | yes |
@@ -43,6 +45,9 @@ Other keys of a finding (apt details) may be present.
 | `attackers.firewall_expiry` | {`entries`, `earliest`, `within_1d`, `within_7d`}: when evidence blocklist entries run out (#353) | yes |
 | `attackers.firewall_saved_at` | ISO time `/etc/kevward/firewall.nft` was last written (#353) | yes |
 | `attackers.fail2ban.sshd.bantime` / `findtime` / `maxretry` | int, seconds / seconds / count; absent when unreadable (#353) | absent |
+| `attackers.fail2ban.top_offenders_24h` / `ban_events_24h` | ban events per IP in the last 24 h (`[[ip, n], …]`, ≤ 50) and their total; `top_offenders` covers every rotated fail2ban.log (#371) | no |
+| `attackers.fail2ban.history_start` / `history_end` | local time of the first / last ban event in those logs (#371) | yes |
+| `attackers.logwatch.ssh_failed_logins_24h` | sshd failures per source in the last 24 h (`[[ip, n], …]`, ≤ 50); `ssh_failed_logins` covers every rotated auth.log (#371) | no |
 | `audit` | list of Finding | yes (no `--audit`) |
 | `audit_allowed_outbound`, `audit_allowed_forced` | object rule → count | no |
 | `audit_allowed_running` | object rule → bool (#335): for `allowed_outbound` rules that matched no connection, whether a process of that name is running; rules for any process (`*`) are left out | no |

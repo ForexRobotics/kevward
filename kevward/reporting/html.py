@@ -180,6 +180,28 @@ def _change_badge(f, t: Translator = _EN) -> str:
     return f" <span class='chg chg-{_esc(change)}' data-change='{_esc(change)}'>{text}</span>"
 
 
+def _span(sec: int, t: Translator) -> str:
+    if sec % 86400 == 0:
+        return t("{n} d", n=sec // 86400)
+    if sec % 3600 == 0:
+        return t("{n} h", n=sec // 3600)
+    if sec % 60 == 0:
+        return t("{n} min", n=sec // 60)
+    return t("{n} s", n=sec)
+
+
+def _jail_settings(sshd: dict, t: Translator = _EN) -> str:
+    """'ban 10 min · 5 failures in 10 min' from bantime / findtime / maxretry."""
+    bt = sshd.get("bantime")
+    ban = t("ban permanent") if bt is not None and bt < 0 else \
+        t("ban {span}", span=_span(int(bt), t))
+    out = ban
+    if sshd.get("maxretry") is not None and sshd.get("findtime") is not None:
+        out += " · " + t("{n} failures in {span}", n=sshd["maxretry"],
+                         span=_span(int(sshd["findtime"]), t))
+    return out
+
+
 def _jail_line(f2b: dict, lw: dict, t: Translator = _EN) -> str:
     """fail2ban's sshd jail counters and how spread the attempts are (#336), so
     "0 banned now" does not read as a broken fail2ban."""
@@ -189,6 +211,10 @@ def _jail_line(f2b: dict, lw: dict, t: Translator = _EN) -> str:
     line = t("fail2ban sshd jail — total failed <b>{failed}</b> · total banned "
              "<b>{banned}</b> (since fail2ban started)",
              failed=sshd.get("total_failed", 0), banned=sshd.get("total_banned") or 0)
+    if sshd.get("bantime") is not None:          # #371
+        line += " · " + _jail_settings(sshd, t)
+        if not (f2b or {}).get("live_total") and (sshd.get("total_banned") or 0) > 0:
+            line += " — " + t("banned now is 0 because short bans have already expired")
     n24, s24 = (lw or {}).get("ssh_attempts_24h"), (lw or {}).get("ssh_sources_24h")
     if n24 and s24:
         line += t(" · last 24 h: <b>{n}</b> attempts from <b>{s}</b> sources "
@@ -506,14 +532,39 @@ def render(result: RunResult, lang: str | None = None) -> str:
     # --- attacker bars ---
     offenders = f2b.get("top_offenders") or []
     ssh = lw.get("ssh_failed_logins") or []
-    max_ban = max((c for _, c in offenders), default=0)
-    max_ssh = max((c for _, c in ssh), default=0)
-    ban_bars = "".join(
-        _bar(ip, c, max_ban, "#c0582b") for ip, c in offenders[:20]
-    ) or f"<p class='muted'>{t('No fail2ban history found.')}</p>"
-    ssh_bars = "".join(
-        _bar(ip, c, max_ssh, "#50607a") for ip, c in ssh[:20]
-    ) or f"<p class='muted'>{t('No sshd auth failures found.')}</p>"
+
+    def _bars(rows, color: str, empty: str) -> str:
+        top = max((c for _, c in rows), default=0)
+        return "".join(_bar(ip, c, top, color) for ip, c in rows[:20]) or \
+            f"<p class='muted'>{empty}</p>"
+
+    def _all_time(rows, color: str, start, end, empty: str) -> str:
+        """The all-logs list, folded: it spans weeks and barely changes (#371)."""
+        if not rows:
+            return ""
+        span = (f"{_esc(str(start)[:10])} → {_esc(str(end or start)[:10])}"
+                if start else "")
+        return ("<details><summary class='muted' style='font-size:12px'>"
+                + t("all rotated logs{span}: top sources", span=f" ({span})" if span else "")
+                + "</summary>" + _bars(rows, color, empty) + "</details>")
+
+    if "top_offenders_24h" in f2b:          # 24 h first, all logs folded (#371)
+        ban_bars = (
+            "<p class='muted' style='font-size:12px'>"
+            + t("last 24 h: <b>{n}</b> ban events from <b>{s}</b> IPs",
+                n=f2b.get("ban_events_24h", 0), s=len(f2b["top_offenders_24h"])) + "</p>"
+            + _bars(f2b["top_offenders_24h"], "#c0582b", t("No bans in the last 24 h."))
+            + _all_time(offenders, "#c0582b", f2b.get("history_start"),
+                        f2b.get("history_end"), t("No fail2ban history found.")))
+    else:
+        ban_bars = _bars(offenders, "#c0582b", t("No fail2ban history found."))
+    if "ssh_failed_logins_24h" in lw:
+        ssh_bars = (_bars(lw["ssh_failed_logins_24h"], "#50607a",
+                          t("No sshd auth failures in the last 24 h."))
+                    + _all_time(ssh, "#50607a", lw.get("ssh_window_start"),
+                                lw.get("ssh_window_end"), t("No sshd auth failures found.")))
+    else:
+        ssh_bars = _bars(ssh, "#50607a", t("No sshd auth failures found."))
 
     ssh_window, ssh_recent = _ssh_window(lw, t, att.get("previous"))
 
@@ -688,9 +739,14 @@ def render(result: RunResult, lang: str | None = None) -> str:
                             + "</b>")
     else:
         config_cell = t("config: defaults")
-    reboot = t({"now": "YES", "after-updates": "after pending updates"}.get(
+    reboot = t({"now": "YES", "after-updates": "after pending updates",
+                "after-excluded-updates":
+                    "only after updates excluded by this host's settings"}.get(
         result.reboot_status, "no"
     ))
+    if result.reboot_status in ("after-updates", "after-excluded-updates") \
+            and result.reboot_after_packages:
+        reboot += f" ({_esc(format_pkgs(result.reboot_after_packages))})"
     if result.reboot_status == "now" and result.reboot_packages:
         reboot += f" ({_esc(format_pkgs(result.reboot_packages))})"
     from ..scheduler import describe as _describe_schedule
