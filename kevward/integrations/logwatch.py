@@ -86,7 +86,7 @@ def _iter_lines(log_glob: str):
             continue
 
 
-def summarize_failures(lines, now: datetime) -> dict:
+def summarize_failures(lines, now: datetime, since: datetime | None = None) -> dict:
     """Pure aggregation of sshd auth failures over ``lines``.
 
     Besides the all-time per-IP counts it records the time span the counted
@@ -96,7 +96,7 @@ def summarize_failures(lines, now: datetime) -> dict:
     counts: Counter = Counter()
     counts24: Counter = Counter()      # per source, last 24 h (#371)
     first = last = None
-    n24 = n7d = 0
+    n24 = n7d = nsince = 0
     src24: set[str] = set()
     d1, d7 = now - timedelta(days=1), now - timedelta(days=7)
     for line in lines:
@@ -112,6 +112,8 @@ def summarize_failures(lines, now: datetime) -> dict:
             first = ts
         if last is None or ts > last:
             last = ts
+        if since is not None and ts >= since:
+            nsince += 1
         if ts >= d7:
             n7d += 1
             if ts >= d1:
@@ -126,6 +128,7 @@ def summarize_failures(lines, now: datetime) -> dict:
         "attempts_7d": n7d,
         "sources_24h": len(src24),
         "counts_24h": counts24,
+        "attempts_since": nsince if since is not None else None,
     }
 
 
@@ -144,9 +147,9 @@ def logwatch_summary() -> str | None:
     return res.out if res.ok else None
 
 
-def collect(log_glob: str = "/var/log/auth.log*") -> dict:
+def collect(log_glob: str = "/var/log/auth.log*", since: datetime | None = None) -> dict:
     now = datetime.now().astimezone()
-    agg = summarize_failures(_iter_lines(log_glob), now)
+    agg = summarize_failures(_iter_lines(log_glob), now, since)
     fails: Counter = agg["counts"]
     iso = lambda d: d.isoformat(timespec="seconds") if d else None  # noqa: E731
     return {
@@ -164,4 +167,7 @@ def collect(log_glob: str = "/var/log/auth.log*") -> dict:
         # The top sources of the last 24 h (#371); ssh_failed_logins above
         # covers every rotated auth.log (weeks) and barely changes day to day.
         "ssh_failed_logins_24h": agg["counts_24h"].most_common(50),
+        # failures since `since` (fail2ban's start, #375); None without it
+        "ssh_attempts_since": agg["attempts_since"],
+        "ssh_since": iso(since),
     }

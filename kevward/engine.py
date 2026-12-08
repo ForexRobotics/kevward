@@ -53,6 +53,9 @@ class RunResult:
     # Which pending updates need a reboot, split by whether kevward's apply
     # would install them (#372): {"in_scope": [...], "out_of_scope": [...]}.
     reboot_after: dict = field(default_factory=dict)
+    # The running boot and whether/why the host rebooted since the previous
+    # report (#376); see kevward.boot.last_boot.
+    last_boot: dict | None = None
     # Which config file was used (None = defaults) and why it was unusable.
     config_source: str | None = None
     config_error: str | None = None
@@ -112,6 +115,7 @@ class RunResult:
             "reboot_kind": self.reboot_kind,
             "reboot_after_updates": self.reboot_after_updates,
             "reboot_after_packages": self.reboot_after_packages,
+            "last_boot": self.last_boot,
             "reboot_scheduled": (self.reboot_schedule.get("at")
                                  if self.reboot_schedule.get("state") == "scheduled" else None),
             "reboot_schedule_state": self.reboot_schedule.get("state", "unknown"),

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **fail2ban sshd jail that misses most failures (#375).** Since fail2ban
+  started, the jail's "Total failed" is compared with the sshd failures in the
+  logs; under 10 % (with ≥ 50 failures) → MEDIUM "fail2ban sshd jail is not
+  matching most sshd failures", naming what the jail reads (logpath /
+  journalmatch) and, on Ubuntu/Debian, a journalmatch on `sshd.service` while
+  the unit is `ssh.service`.
+- **Reboots since the previous report (#376).** INFO "rebooted at … (boot id …)"
+  with what asked for it: ssh-gate `reboot.schedule` / `apply.start` (client,
+  key, time), unattended-upgrades, or not kevward. report.json `last_boot`.
+  The day-over-day line names the previous report's time.
+
 ## 0.31.0
 
 - **Reboot after updates kevward would apply (#372).** `reboot_after_updates`

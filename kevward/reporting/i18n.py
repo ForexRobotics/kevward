@@ -260,6 +260,8 @@ JA: dict[str, str] = {
     "{n} d": "{n} 日",
     "{n} min": "{n} 分",
     "{n} s": "{n} 秒",
+    # --- #376 ---
+    "(previous report at {at}: {before}, {change})": "（前回のレポート {at}: {before}、{change}）",
 }
 
 # German (requested with the console's L10N). Machine-assisted; native
@@ -575,6 +577,9 @@ DE: dict[str, str] = {
     "{n} d": "{n} T",
     "{n} min": "{n} min",
     "{n} s": "{n} s",
+    # --- #376 ---
+    "(previous report at {at}: {before}, {change})":
+        "(vorheriger Bericht {at}: {before}, {change})",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"ja": JA, "de": DE}

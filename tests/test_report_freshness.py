@@ -139,8 +139,9 @@ def test_surge_finding():
 def test_html_and_summary_show_previous():
     r = RunResult(host="h", generated_at="t", os="Linux")
     r.attackers = _att(110, 36)
-    assert "(previous report: 36, +206%)" in render(r)
-    assert "（前回のレポート: 36、+206%）" in render(r, lang="ja")
+    # the base report's time is shown (#376)
+    assert "(previous report at 2026-11-23 07:00 UTC: 36, +206%)" in render(r)
+    assert "（前回のレポート 2026-11-23 07:00 UTC: 36、+206%）" in render(r, lang="ja")
     s = D.summarize(r)["attack"]
     assert s["previous"]["ssh_failed_24h"] == 36 and s["ssh_failed_24h_change_pct"] == 206
     r.attackers = _att(110)

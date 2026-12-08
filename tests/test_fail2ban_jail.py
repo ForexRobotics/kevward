@@ -72,10 +72,12 @@ def test_collect_uses_one_status_call_per_jail(monkeypatch):
                                                     "first": None, "last": None})
     d = fb.collect()
     assert d["sshd"]["total_failed"] == 62 and d["live_total"] == 0
-    # one status call per jail, plus the sshd jail's settings (#353)
+    # one status call per jail, plus the sshd jail's settings (#353), what it
+    # reads and when fail2ban started (#375)
     assert [c[:3] for c in calls] == [["fail2ban-client", "status"],
                                       ["fail2ban-client", "status", "sshd"]] + \
-        [["fail2ban-client", "get", "sshd"]] * 3
+        [["systemctl", "show", "--timestamp=unix"]] + \
+        [["fail2ban-client", "get", "sshd"]] * 5
 
 
 def _result():
