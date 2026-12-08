@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.31.1
 
 - **fail2ban sshd jail that misses most failures (#375).** Since fail2ban
   started, the jail's "Total failed" is compared with the sshd failures in the
