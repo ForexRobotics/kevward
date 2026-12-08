@@ -54,8 +54,13 @@ def _ssh_window(lw: dict, t: Translator = _EN, prev: dict | None = None) -> tupl
     if isinstance(before, int):
         from .data import change_pct
         pct = change_pct(n24, before)
-        vs = " " + t("(previous report: {before}, {change})", before=f"{before:,}",
-                     change=(f"{pct:+d}%" if pct is not None else "—"))
+        change = f"{pct:+d}%" if pct is not None else "—"
+        at = _utc_minute((prev or {}).get("generated_at"))
+        # which report is the base (#376): not always this morning's
+        vs = " " + (t("(previous report at {at}: {before}, {change})",
+                      at=at, before=f"{before:,}", change=change) if at else
+                    t("(previous report: {before}, {change})", before=f"{before:,}",
+                      change=change))
     # The comparison belongs to the 24 h figure, not the 7 d one (#245).
     recent = (
         "<p class='muted' style='margin-top:-6px'>"
@@ -64,6 +69,19 @@ def _ssh_window(lw: dict, t: Translator = _EN, prev: dict | None = None) -> tupl
         + "</p>"
     )
     return suffix, recent
+
+
+def _utc_minute(v) -> str:
+    """'2026-12-07 22:06 UTC' from an ISO time, '' when it is not one."""
+    from datetime import datetime, timezone
+
+    try:
+        d = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return ""
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _bar(label: str, value: int, maximum: int, color: str) -> str:

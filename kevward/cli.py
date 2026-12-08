@@ -108,9 +108,17 @@ def _warm_cache(cfg: Config, host_terms) -> int:
 
 def _collect_attackers(include_trends: bool, host_terms=None, cfg: Config | None = None) -> dict:
     from . import firewall
+    f2b = fail2ban.collect()
+    since = None
+    try:                     # count sshd failures in fail2ban's own window (#375)
+        st = ((f2b.get("sshd") or {}).get("started_at"))
+        from datetime import datetime as _dt
+        since = _dt.fromisoformat(st) if st else None
+    except (TypeError, ValueError):
+        since = None
     data = {
-        "fail2ban": fail2ban.collect(),
-        "logwatch": logwatch.collect(),
+        "fail2ban": f2b,
+        "logwatch": logwatch.collect(since=since),
         "firewall": {k: list(v) for k, v in firewall.drop_counters().items()},
         "firewall_state": firewall.table_state(),
         "firewall_since": firewall.counters_since(),
@@ -491,9 +499,10 @@ def _cmd_report(args) -> Path:
     result.attackers["firewall_refresh"] = fw_refresh
     try:
         # a jail that counts nothing while sshd keeps failing (#336)
+        _lw = result.attackers.get("logwatch") or {}
         f2b_fs = fail2ban.jail_findings(
             (result.attackers.get("fail2ban") or {}).get("sshd"),
-            (result.attackers.get("logwatch") or {}).get("ssh_attempts_24h"))
+            _lw.get("ssh_attempts_24h"), _lw.get("ssh_attempts_since"))
         if f2b_fs:
             from .model import ServiceReport
             result.services.append(ServiceReport(service="fail2ban", present=True,
@@ -561,6 +570,21 @@ def _cmd_report(args) -> Path:
                                                      findings=surge))
     except Exception:
         pass  # a comparison must never break a report
+    # Rebooted since the previous report, and who asked for it (#376).
+    try:
+        from . import boot as _boot
+        from .model import ServiceReport
+        from .reporting.changes import load_previous
+        from .ssh_gate import CHANGES_FILE
+
+        result.last_boot = _boot.last_boot(
+            load_previous(out.with_suffix(".json")), _boot.boot_info(),
+            _boot._records(CHANGES_FILE), _boot.uu_auto_reboot())
+        rf = _boot.reboot_findings(result.last_boot)
+        if rf:
+            result.services.append(ServiceReport(service="reboot", present=True, findings=rf))
+    except Exception:
+        pass  # never break a report
     # PQC Compass (#356): run it now (as root) and summarise its result.
     lang = getattr(args, "lang", None) or cfg.report.lang
     from .integrations import pqc as _pqc

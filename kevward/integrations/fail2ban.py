@@ -76,6 +76,42 @@ def jail_settings(jail: str = "sshd") -> dict:
     return out
 
 
+def _client_list(text: str) -> list[str]:
+    """``fail2ban-client get <jail> logpath|journalmatch`` → the listed items
+    (lines like ``|- /var/log/auth.log`` / ``- _SYSTEMD_UNIT=sshd.service``)."""
+    out = []
+    for ln in (text or "").splitlines():
+        m = re.match(r"\s*[|`]-\s*(.+?)\s*$", ln)
+        if m:
+            out.append(m.group(1))
+    return out
+
+
+def jail_sources(jail: str = "sshd") -> dict:
+    """What a jail reads (#375): {"logpath": [...], "journalmatch": [...]};
+    {} without fail2ban-client + root."""
+    if not (have("fail2ban-client") and is_root()):
+        return {}
+    out = {}
+    for key in ("logpath", "journalmatch"):
+        r = run(["fail2ban-client", "get", jail, key], timeout=10)
+        if r.ok:
+            out[key] = _client_list(r.out)
+    return out
+
+
+def started_at() -> datetime | None:
+    """When fail2ban.service last started (local, aware), or None."""
+    if not have("systemctl"):
+        return None
+    r = run(["systemctl", "show", "--timestamp=unix", "-p", "ActiveEnterTimestamp",
+             "--value", "fail2ban.service"], timeout=10)
+    v = (r.out or "").strip() if r.ok else ""
+    if not re.fullmatch(r"@\d+", v):
+        return None
+    return datetime.fromtimestamp(int(v[1:])).astimezone()
+
+
 def currently_banned() -> dict[str, list[str]]:
     """{jail: [ip, ...]} of IPs banned right now. Needs fail2ban-client + root."""
     return {j: s["banned"] for j, s in jails_status().items()}
@@ -136,6 +172,10 @@ def collect() -> dict:
     hist = bh["counts"]
     live_total = sum(len(v) for v in live.values())
     sshd = status.get("sshd")
+    if sshd is not None:                    # #375: what it reads, since when
+        st = started_at()
+        sshd = {**sshd, **jail_sources("sshd"),
+                "started_at": st.isoformat(timespec="seconds") if st else None}
     return {
         "available": have("fail2ban-client"),
         # The sshd jail's own counters (#336): "0 banned now" with failures
@@ -160,23 +200,69 @@ def collect() -> dict:
 JAIL_SILENT_MIN_FAILURES = 20
 
 
-def jail_findings(sshd: dict | None, ssh_attempts_24h: int | None) -> list:
-    """LOW when fail2ban's sshd jail counts nothing although sshd keeps failing
-    (#336): its filter is not reading sshd's log (backend or log path). "0
-    currently banned" on its own is normal and gives nothing. Pure."""
+#: below this share of sshd's failures the jail is not reading sshd's log (#375)
+JAIL_COVERAGE_MIN = 0.10
+#: sshd failures since fail2ban started needed before judging the share (#375)
+JAIL_COVERAGE_MIN_FAILURES = 50
+
+
+def _reads(sshd: dict) -> str:
+    jm, lp = sshd.get("journalmatch") or [], sshd.get("logpath") or []
+    if jm:
+        return "the systemd journal (" + "; ".join(jm) + ")"
+    if lp:
+        return "log file(s) " + ", ".join(lp)
+    return {"journal": "the systemd journal", "file": "a log file"}.get(
+        sshd.get("source") or "", "its configured source")
+
+
+def _unit_hint(sshd: dict, unit_exists=None) -> str:
+    """Ubuntu/Debian name the unit ssh.service: a journalmatch on sshd.service
+    then matches nothing."""
+    exists = unit_exists or (lambda u: Path("/lib/systemd/system", u).exists()
+                             or Path("/usr/lib/systemd/system", u).exists())
+    jm = " ".join(sshd.get("journalmatch") or [])
+    if "sshd.service" in jm and exists("ssh.service") and not exists("sshd.service"):
+        return (" Its journalmatch names sshd.service, but this host's unit is "
+                "ssh.service (Ubuntu/Debian): set the jail's journalmatch to "
+                "_SYSTEMD_UNIT=ssh.service + _COMM=sshd, or backend = auto with "
+                "logpath = %(sshd_log)s.")
+    return ""
+
+
+def jail_findings(sshd: dict | None, ssh_attempts_24h: int | None,
+                  since_start: int | None = None, unit_exists=None) -> list:
+    """fail2ban's sshd jail is not reading sshd's log. Pure.
+
+    #375: since fail2ban started, the jail's 'Total failed' is under 10 % of the
+    sshd failures kevward counted in the same window → MEDIUM. Without that
+    window (#336): the jail counts nothing although sshd failed ≥ 20 times in
+    24 h → LOW. "0 currently banned" on its own is normal and gives nothing."""
     from ..model import Finding, FindingKind, Severity
 
-    if not sshd or sshd.get("total_failed") is None or not ssh_attempts_24h:
+    if not sshd or sshd.get("total_failed") is None:
         return []
-    if sshd["total_failed"] > 0 or ssh_attempts_24h < JAIL_SILENT_MIN_FAILURES:
+    got = int(sshd["total_failed"])
+    if since_start is not None and sshd.get("started_at"):
+        if since_start < JAIL_COVERAGE_MIN_FAILURES or got >= JAIL_COVERAGE_MIN * since_start:
+            return []
+        pct = 100 * got / since_start
+        return [Finding(
+            "fail2ban", FindingKind.CONFIG, Severity.MEDIUM,
+            "fail2ban sshd jail is not matching most sshd failures",
+            detail=(f"Since fail2ban started ({sshd['started_at']}), sshd logged "
+                    f"{since_start} authentication failures but the jail counted {got} "
+                    f"({pct:.1f}%). It reads {_reads(sshd)}. Attackers are not being "
+                    "banned: check the jail's backend / logpath / journalmatch "
+                    "(fail2ban-client status sshd)." + _unit_hint(sshd, unit_exists)),
+        )]
+    if not ssh_attempts_24h or got > 0 or ssh_attempts_24h < JAIL_SILENT_MIN_FAILURES:
         return []
-    where = {"journal": "the systemd journal", "file": "a log file"}.get(
-        sshd.get("source") or "", "its configured source")
     return [Finding(
         "fail2ban", FindingKind.CONFIG, Severity.LOW,
         "fail2ban sshd jail is not counting failures (backend or log path?)",
         detail=(f"{ssh_attempts_24h} sshd failures in the last 24 h, but the jail's "
-                f"'Total failed' is 0; it reads {where}. Check the jail's backend / "
+                f"'Total failed' is 0; it reads {_reads(sshd)}. Check the jail's backend / "
                 "logpath (fail2ban-client status sshd). Right after a fail2ban "
-                "restart this can be a false alarm."),
+                "restart this can be a false alarm." + _unit_hint(sshd, unit_exists)),
     )]
