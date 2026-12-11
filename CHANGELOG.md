@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- New service plugins from @Ribeiro-MD: Jenkins (#365), Elasticsearch (#366),
+  Kibana (#367), Zabbix server (#368), GitLab Omnibus (#369), Cacti (#370).
+  Updates from the vendors' own apt repositories are minor upgrades unless
+  their origin is in `[apt] security_origins`.
+
 ## 0.31.2
 
 - **Fix: the ssh-gate change log vanished from the report (#379).** Since

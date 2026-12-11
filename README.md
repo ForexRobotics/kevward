@@ -100,7 +100,9 @@ detected at runtime: `apt`, `composer`, `npm`, `wp` (wp-cli), `fail2ban`,
 | File sharing | Samba, ProFTPD, vsftpd |
 | Messaging   | Mosquitto (MQTT), Apache ActiveMQ |
 | Runtimes    | PHP, Node.js |
-| Apps        | Composer/Laravel, WordPress, Node-RED, Grafana, phpMyAdmin *(report-only)* |
+| Apps        | Composer/Laravel, WordPress, Node-RED, Grafana, phpMyAdmin *(report-only)*, Cacti |
+| DevOps / CI | Jenkins, GitLab (Omnibus) |
+| Monitoring & search | Zabbix server, Elasticsearch, Kibana |
 | Access      | OpenSSH (sshd), ufw, Webmin |
 | Alpine (apk) | `apk` (every pending upgrade, secdb security), OpenSSH (`openssh-apk`) *(experimental)* |
 
