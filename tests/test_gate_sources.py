@@ -33,7 +33,7 @@ HISTORY = [rec("2026-11-20T01:00:00+00:00", CONSOLE),
 
 
 def test_new_source_medium():
-    fs = gs.new_source_findings(HISTORY, NOW, lambda a: False)
+    fs = gs.new_source_findings(HISTORY, NOW, lambda a: a == CONSOLE)
     assert len(fs) == 1 and fs[0].severity == Severity.MEDIUM
     assert fs[0].title == ("NEW source: self.update, report.refresh via ssh-gate from "
                            f"{HOTEL} (key console-operate)")
@@ -41,13 +41,27 @@ def test_new_source_medium():
 
 
 def test_old_and_known_sources_are_quiet():
-    assert gs.new_source_findings(HISTORY, NOW, lambda a: a == HOTEL) == []
+    assert gs.new_source_findings(HISTORY, NOW, lambda a: a in (HOTEL, CONSOLE)) == []
     later = NOW.replace(day=28)                          # > 2 days after first use
-    assert gs.new_source_findings(HISTORY, later, lambda a: False) == []
-    # a source used long ago is not new even when used again now
+    fs = gs.new_source_findings(HISTORY, later, lambda a: a == CONSOLE)
+    # no longer NEW, but still unknown: its update stays medium (#379)
+    assert [f.title for f in fs] == [
+        f"self.update via ssh-gate from {HOTEL}, a source this host does not know "
+        "(key console-operate)"]
+    assert fs[0].severity == Severity.MEDIUM and "known_sources" in fs[0].detail
+    # a known source used long ago is quiet even when used again now
     again = HISTORY + [rec("2026-11-26T00:00:00+00:00", CONSOLE)]
-    assert [f.title for f in gs.new_source_findings(again, NOW, lambda a: False)
+    assert [f.title for f in gs.new_source_findings(again, NOW, lambda a: a == CONSOLE)
             if CONSOLE in f.title] == []
+    # an unknown one is not NEW, but its operations are medium (#379)
+    t = [f.title for f in gs.new_source_findings(again, NOW, lambda a: False)
+         if CONSOLE in f.title]
+    assert t == [f"self.update, apply.start via ssh-gate from {CONSOLE}, a source this "
+                 "host does not know"]
+    # report rebuilds are not sensitive; nothing older than the notice window
+    quiet = [rec("2026-11-25T00:00:00+00:00", "198.51.100.9", "report.refresh"),
+             rec("2026-11-10T00:00:00+00:00", "198.51.100.10", "apply.start")]
+    assert gs.new_source_findings(quiet, NOW.replace(day=28), lambda a: False) == []
 
 
 def test_setup_and_local_records_ignored():
@@ -161,7 +175,7 @@ SELF_EXEMPT = [rec("2026-11-20T01:00:00+00:00", CONSOLE),
 
 
 def test_self_exempting_new_source_is_high():
-    fs = gs.new_source_findings(SELF_EXEMPT, NOW, lambda a: False,
+    fs = gs.new_source_findings(SELF_EXEMPT, NOW, lambda a: a == CONSOLE,
                                 exemptions=["127.0.0.1/8", "::1", CONSOLE])
     assert len(fs) == 1 and fs[0].severity == Severity.HIGH
     assert fs[0].title.endswith("and it exempted itself from fail2ban")
@@ -171,7 +185,8 @@ def test_self_exempting_new_source_is_high():
 
 def test_exempting_another_address_stays_medium():
     recs = SELF_EXEMPT[:2] + [dict(SELF_EXEMPT[2], address=CONSOLE)]
-    fs = gs.new_source_findings(recs, NOW, lambda a: False)
+    fs = gs.new_source_findings(recs, NOW, lambda a: a == CONSOLE)
+    assert len(fs) == 1 and fs[0].title.startswith("NEW source")
     assert fs[0].severity == Severity.MEDIUM and "exempted itself" not in fs[0].title
 
 
@@ -197,7 +212,7 @@ def test_console_slot_does_not_make_a_source_known(tmp_path):
 
 def test_known_sources_still_silences():
     cfg = Config()
-    cfg.ssh_gate = SshGateConfig(known_sources=["124.45.0.0/16"])
+    cfg.ssh_gate = SshGateConfig(known_sources=["124.45.0.0/16", CONSOLE])
     import tempfile
     from pathlib import Path
     with tempfile.TemporaryDirectory() as d:

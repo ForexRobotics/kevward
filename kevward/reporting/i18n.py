@@ -119,8 +119,8 @@ JA: dict[str, str] = {
         "<b>{ransomware}</b>",
     " · <b>{n}</b> applicable here": " · 該当 <b>{n}</b>",
     " · {n} already fixed": " · 修正済み {n}",
-    " · {n} n/a by host config": " · 設定により対象外 {n}",
-    " · {n} n/a for this release": " · このリリースは対象外 {n}",
+    " · {n} n/a by host config": " · 対象外（設定） {n}",
+    " · {n} n/a for this release": " · 対象外（リリース） {n}",
     " · <b style='color:#b8860b'>{n}</b> not checked":
         " · 未確認 <b style='color:#b8860b'>{n}</b>",
     "<br><b style='color:#b8860b'>CVE cache not writable ({dir})</b> — run as root "
@@ -161,7 +161,7 @@ JA: dict[str, str] = {
     "Added": "追加日",
     "No matches.": "一致なし。",
     "{n} n/a for this release (Ubuntu data)":
-        "このリリースは対象外: {n} 件（Ubuntu のデータ）",
+        "対象外（リリース）: {n} 件（Ubuntu のデータ）",
     "applicable": "該当",
     "fixed": "修正済み",
     "possible": "可能性あり",

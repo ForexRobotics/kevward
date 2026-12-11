@@ -30,6 +30,11 @@ from .model import Finding, FindingKind, Severity
 
 F2B_DIR = Path("/etc/fail2ban")
 NEW_SOURCE_DAYS = 2
+NOTICE_DAYS = 7                      # the change log's notice window (#185)
+# Operations that change the host, kept at medium from an unknown source (#379).
+SENSITIVE = {"reboot.schedule", "reboot.cancel", "apply.start", "apply.finish",
+             "client.exempt", "client.exempt_clear", "policy.apply", "self.update",
+             "config.set", "pqc.install", "pqc.uninstall", "schedule.install"}
 # Change-log kinds that are not operations from a console.
 _NOT_REMOTE = {"setup"}
 
@@ -196,7 +201,26 @@ def new_source_findings(records: list[dict], now: datetime, is_known,
         ops.setdefault(c, []).append(r)
     out = []
     for c, t0 in sorted(first.items(), key=lambda kv: kv[1]):
-        if now - t0 > timedelta(days=NEW_SOURCE_DAYS) or is_known(c):
+        if is_known(c):
+            continue
+        if now - t0 > timedelta(days=NEW_SOURCE_DAYS):
+            # #379: no longer new, but still not known — its sensitive
+            # operations of the notice window stay at medium
+            recent = [r for r in ops[c] if (r.get("kind") or "config.set") in SENSITIVE
+                      and (t := _t(r)) is not None and now - t <= timedelta(days=NOTICE_DAYS)]
+            if recent:
+                kinds = list(dict.fromkeys(r.get("kind") or "config.set" for r in recent))
+                keys = sorted({r["key"] for r in recent if r.get("key")})
+                out.append(Finding(
+                    service="kevward", kind=FindingKind.CONFIG, severity=Severity.MEDIUM,
+                    title=(f"{', '.join(kinds)} via ssh-gate from {c}, a source this host "
+                           "does not know" + (f" (key {', '.join(keys)})" if keys else "")),
+                    detail=(f"{len(recent)} operation(s) in the last {NOTICE_DAYS} days from "
+                            f"{c} (first seen {t0.isoformat(timespec='seconds')}), which is in "
+                            "neither fail2ban's ignoreip, kevward's firewall allowlist nor "
+                            "[ssh_gate] known_sources. If this is your console, add its "
+                            "address to [ssh_gate] known_sources; if not, revoke the "
+                            "console's operate key.")))
             continue
         recs = ops[c]
         kinds = []

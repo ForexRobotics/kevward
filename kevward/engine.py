@@ -56,6 +56,8 @@ class RunResult:
     # The running boot and whether/why the host rebooted since the previous
     # report (#376); see kevward.boot.last_boot.
     last_boot: dict | None = None
+    # The ssh-gate change log's size, to notice it shrinking (#379).
+    gate_log: dict | None = None
     # Which config file was used (None = defaults) and why it was unusable.
     config_source: str | None = None
     config_error: str | None = None
@@ -116,6 +118,7 @@ class RunResult:
             "reboot_after_updates": self.reboot_after_updates,
             "reboot_after_packages": self.reboot_after_packages,
             "last_boot": self.last_boot,
+            "gate_log": self.gate_log,
             "reboot_scheduled": (self.reboot_schedule.get("at")
                                  if self.reboot_schedule.get("state") == "scheduled" else None),
             "reboot_schedule_state": self.reboot_schedule.get("state", "unknown"),
@@ -343,100 +346,142 @@ def _from(rec: dict) -> str:
     return f"{key}from {rec.get('client') or 'unknown'}"
 
 
-def gate_change_findings(records: list[dict]) -> list[Finding]:
-    """Config changes made through `kevward ssh-gate` in the last days (#185),
-    so a change made with a stolen console key stays visible on the host."""
-    out = []
-    finished = {r.get("job_id") for r in records if r.get("kind") == "apply.finish"}
-    for rec in records:
-        if rec.get("kind") == "setup":
-            acts = rec.get("actions") or []
-            out.append(Finding(
-                service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
-                title=f"kevward setup changed {len(acts)} item(s) at {rec.get('time', '?')}",
-                detail="; ".join(f"{a.get('action')} {a.get('kind')} {a.get('path')}"
-                                 for a in acts if isinstance(a, dict))
-                + ". Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl)."))
-            continue
-        if rec.get("kind") == "self.update":
-            out.append(Finding(
-                service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
-                title=f"kevward updated {rec.get('old', '?')} → {rec.get('new', '?')} via "
-                      f"ssh-gate at {rec.get('time', '?')} {_from(rec)}",
-                detail=("Downgrade (rollback). " if rec.get("downgrade") else "")
-                + "Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl); if you "
-                  "did not request this, revoke the console's operate key."))
-            continue
-        kind = rec.get("kind")
-        if kind == "apply.start" and rec.get("job_id") in finished:
-            continue
-        if kind in ("apply.start", "apply.finish"):
-            who = f"at {rec.get('time', '?')} {_from(rec)}"
-            res = rec.get("result") or {}
-            if kind == "apply.start":
-                title = f"apply job {rec.get('job_id')} started via ssh-gate {who}"
-                pk = rec.get("packages") or []
-            else:
-                title = (f"packages applied via ssh-gate (job {rec.get('job_id')}) {who}"
-                         if rec.get("state") == "succeeded" else
-                         f"apply via ssh-gate failed (job {rec.get('job_id')}) {who}")
-                pk = res.get("installed") or []
-            detail = (f"Installed: {', '.join(pk)}. " if pk and kind == "apply.finish" else
-                      f"Plan: {', '.join(pk) or 'nothing'}. " if kind == "apply.start" else "")
-            if rec.get("error"):
-                detail += f"Error: {rec['error']}. "
-            out.append(Finding(
-                service="kevward", kind=FindingKind.CONFIG,
-                severity=Severity.INFO if rec.get("state") != "failed" else Severity.MEDIUM,
-                title=title,
-                detail=detail + "Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl); "
-                "if you did not request this, revoke the console's operate key."))
-            continue
-        if kind == "report.refresh":
-            continue  # rebuilding the report changes nothing on the host
-        if kind in ("client.exempt", "client.exempt_clear"):   # #291
-            who = f"via ssh-gate at {rec.get('time', '?')} {_from(rec)}"
-            if kind == "client.exempt":
-                was = rec.get("replaced")
-                title = (f"fail2ban exemption set to {rec.get('address', '?')} "
-                         + (f"(replacing {was}) " if was
-                            else "(new; no previous slot exemption) ") + who)
-            else:
-                title = f"fail2ban exemption {rec.get('replaced', '?')} removed {who}"
-            out.append(Finding(
-                service="kevward", kind=FindingKind.CONFIG, severity=Severity.LOW,
-                title=title,
-                detail="The console key's exemption slot "
-                "(/etc/fail2ban/jail.d/zz-kevward-console-slot.local) changed. Shown for "
-                "7 days; if you did not request this, revoke the console's operate key "
-                "and run `ssh-gate client.exempt_clear` / delete that file."))
-            continue
-        if kind in ("reboot.schedule", "reboot.cancel", "schedule.install"):
-            who = f"via ssh-gate at {rec.get('time', '?')} {_from(rec)}"
-            if kind == "reboot.schedule":
-                title = f"reboot scheduled for {rec.get('at', '?')} {who}"
-                extra = (f"Reason: {rec['reason']}. " if rec.get("reason") else "")
-            elif kind == "reboot.cancel":
-                title = f"scheduled reboot cancelled {who}"
-                extra = f"Was: {(rec.get('was') or {}).get('at', '?')}. "
-            else:
-                title = f"report timer (re)installed {who}"
-                extra = ""
-            out.append(Finding(
-                service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
-                title=title,
-                detail=extra + "Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl); "
-                "if you did not request this, revoke the console's operate key."))
-            continue
-        changes = rec.get("changes") or {}
+_TAIL = ("Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl); if you did not "
+         "request this, revoke the console's operate key.")
+
+
+def _gate_change(rec: dict, finished: set) -> Finding | None:
+    """One change-log record as a finding (None: not shown)."""
+    kind = rec.get("kind")
+    who = f"via ssh-gate at {rec.get('time', '?')} {_from(rec)}"
+    if kind == "policy.apply":                                         # #361 / #379
+        ch = [c for c in (rec.get("changes") or []) if isinstance(c, dict)]
+        diff = ", ".join(f"{c.get('key')}: {c.get('old')!r} → {c.get('new')!r}" for c in ch)
+        return Finding(
+            service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
+            title=f"signed policy serial {rec.get('serial', '?')} applied {who}",
+            detail=(f"{diff or 'No change'}. Signer {rec.get('signer', '?')}. " + _TAIL))
+    if kind in ("pqc.install", "pqc.uninstall", "pqc.refresh", "pqc.auto_install"):  # #356
+        if kind == "pqc.refresh":
+            return None                       # a scan changes nothing on the host
+        what = {"pqc.install": f"PQC Compass {rec.get('old') or 'none'} → {rec.get('new')} "
+                               f"installed {who}",
+                "pqc.uninstall": ("PQC Compass removed"
+                                  + (" (results purged)" if rec.get("purge") else "")
+                                  + f" {who}"),
+                "pqc.auto_install": f"PQC Compass {rec.get('old') or 'none'} → {rec.get('new')} "
+                                    f"installed by the signed policy at {rec.get('time', '?')}"}
+        return Finding(service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
+                       title=what[kind], detail=_TAIL)
+    if rec.get("kind") == "setup":
+        acts = rec.get("actions") or []
+        return (Finding(
+            service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
+            title=f"kevward setup changed {len(acts)} item(s) at {rec.get('time', '?')}",
+            detail="; ".join(f"{a.get('action')} {a.get('kind')} {a.get('path')}"
+                             for a in acts if isinstance(a, dict))
+            + ". Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl)."))
+    if rec.get("kind") == "self.update":
+        return (Finding(
+            service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
+            title=f"kevward updated {rec.get('old', '?')} → {rec.get('new', '?')} via "
+                  f"ssh-gate at {rec.get('time', '?')} {_from(rec)}",
+            detail=("Downgrade (rollback). " if rec.get("downgrade") else "")
+            + "Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl); if you "
+              "did not request this, revoke the console's operate key."))
+    kind = rec.get("kind")
+    if kind == "apply.start" and rec.get("job_id") in finished:
+        return None
+    if kind in ("apply.start", "apply.finish"):
+        who = f"at {rec.get('time', '?')} {_from(rec)}"
+        res = rec.get("result") or {}
+        if kind == "apply.start":
+            title = f"apply job {rec.get('job_id')} started via ssh-gate {who}"
+            pk = rec.get("packages") or []
+        else:
+            title = (f"packages applied via ssh-gate (job {rec.get('job_id')}) {who}"
+                     if rec.get("state") == "succeeded" else
+                     f"apply via ssh-gate failed (job {rec.get('job_id')}) {who}")
+            pk = res.get("installed") or []
+        detail = (f"Installed: {', '.join(pk)}. " if pk and kind == "apply.finish" else
+                  f"Plan: {', '.join(pk) or 'nothing'}. " if kind == "apply.start" else "")
+        if rec.get("error"):
+            detail += f"Error: {rec['error']}. "
+        return (Finding(
+            service="kevward", kind=FindingKind.CONFIG,
+            severity=Severity.INFO if rec.get("state") != "failed" else Severity.MEDIUM,
+            title=title,
+            detail=detail + "Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl); "
+            "if you did not request this, revoke the console's operate key."))
+    if kind == "report.refresh":
+        return None  # rebuilding the report changes nothing on the host
+    if kind in ("client.exempt", "client.exempt_clear"):   # #291
+        who = f"via ssh-gate at {rec.get('time', '?')} {_from(rec)}"
+        if kind == "client.exempt":
+            was = rec.get("replaced")
+            title = (f"fail2ban exemption set to {rec.get('address', '?')} "
+                     + (f"(replacing {was}) " if was
+                        else "(new; no previous slot exemption) ") + who)
+        else:
+            title = f"fail2ban exemption {rec.get('replaced', '?')} removed {who}"
+        return (Finding(
+            service="kevward", kind=FindingKind.CONFIG, severity=Severity.LOW,
+            title=title,
+            detail="The console key's exemption slot "
+            "(/etc/fail2ban/jail.d/zz-kevward-console-slot.local) changed. Shown for "
+            "7 days; if you did not request this, revoke the console's operate key "
+            "and run `ssh-gate client.exempt_clear` / delete that file."))
+    if kind in ("reboot.schedule", "reboot.cancel", "schedule.install"):
+        who = f"via ssh-gate at {rec.get('time', '?')} {_from(rec)}"
+        if kind == "reboot.schedule":
+            title = f"reboot scheduled for {rec.get('at', '?')} {who}"
+            extra = (f"Reason: {rec['reason']}. " if rec.get("reason") else "")
+        elif kind == "reboot.cancel":
+            title = f"scheduled reboot cancelled {who}"
+            extra = f"Was: {(rec.get('was') or {}).get('at', '?')}. "
+        else:
+            title = f"report timer (re)installed {who}"
+            extra = ""
+        return (Finding(
+            service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
+            title=title,
+            detail=extra + "Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl); "
+            "if you did not request this, revoke the console's operate key."))
+    changes = rec.get("changes") or {}
+    if isinstance(changes, dict):
         diff = ", ".join(f"{k}: {v.get('old')!r} → {v.get('new')!r}"
                          for k, v in changes.items() if isinstance(v, dict))
-        out.append(Finding(
-            service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
-            title=f"config changed via ssh-gate at {rec.get('time', '?')} {_from(rec)}",
-            detail=f"{diff}. Backup: {rec.get('backup') or 'none'}. Shown for 7 days "
-                   "(/var/lib/kevward/ssh-gate-changes.jsonl); if you did not make "
-                   "this change, revoke the console key."))
+    else:
+        diff = ", ".join(f"{c.get('key')}: {c.get('old')!r} → {c.get('new')!r}"
+                         for c in changes if isinstance(c, dict))
+    return (Finding(
+        service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
+        title=f"config changed via ssh-gate at {rec.get('time', '?')} {_from(rec)}",
+        detail=f"{diff}. Backup: {rec.get('backup') or 'none'}. Shown for 7 days "
+               "(/var/lib/kevward/ssh-gate-changes.jsonl); if you did not make "
+               "this change, revoke the console key."))
+
+
+def gate_change_findings(records: list[dict]) -> list[Finding]:
+    """Config changes made through `kevward ssh-gate` in the last days (#185),
+    so a change made with a stolen console key stays visible on the host.
+    One record that cannot be read never hides the others (#379)."""
+    out = []
+    finished = {r.get("job_id") for r in records
+                if isinstance(r, dict) and r.get("kind") == "apply.finish"}
+    for rec in records:
+        try:
+            f = _gate_change(rec, finished)
+        except Exception as e:  # noqa: BLE001
+            r = rec if isinstance(rec, dict) else {}
+            f = Finding(
+                service="kevward", kind=FindingKind.CONFIG, severity=Severity.LOW,
+                title=(f"ssh-gate change at {r.get('time', '?')} ({r.get('kind', '?')}) "
+                       "could not be summarised"),
+                detail=f"{type(e).__name__}: {e}"[:200] + ". See "
+                       "/var/lib/kevward/ssh-gate-changes.jsonl.")
+        if f is not None:
+            out.append(f)
     return out
 
 
