@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.31.2
 
 - **Fix: the ssh-gate change log vanished from the report (#379).** Since
   0.31.0 a `policy.apply` record (its `changes` is a list) made the summary
