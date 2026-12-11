@@ -36,6 +36,7 @@ Other keys of a finding (apt details) may be present.
 | `reboot_after_updates` | `in_scope` (an update kevward's apply would install needs a reboot) / `out_of_scope` (only updates this host's apply policy leaves out, e.g. minor with `apply_minor` off) / null (#372). `reboot_required` keeps its meaning. | yes |
 | `reboot_after_packages` | list of the packages behind `reboot_after_updates` (#372) | no (empty) |
 | `last_boot` | {`at` (ISO UTC), `boot_id`, `previous_report_at`, `rebooted_since_previous`, `via` (`reboot.schedule` / `apply.start` / `unattended-upgrades?` / `unknown` / null), `client`, `key`, `scheduled_for`, `requested_at`} (#376) | yes |
+| `gate_log` | {`records`, `bytes`, `first`} of `/var/lib/kevward/ssh-gate-changes.jsonl`, to notice it shrinking (#379) | yes |
 | `reboot_scheduled` | string | yes |
 | `reboot_schedule_state` | `scheduled` / `none` / `unknown` | no |
 | `config_source`, `config_error` | string | yes |

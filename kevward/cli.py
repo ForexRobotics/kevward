@@ -577,12 +577,22 @@ def _cmd_report(args) -> Path:
         from .reporting.changes import load_previous
         from .ssh_gate import CHANGES_FILE
 
-        result.last_boot = _boot.last_boot(
-            load_previous(out.with_suffix(".json")), _boot.boot_info(),
-            _boot._records(CHANGES_FILE), _boot.uu_auto_reboot())
+        _prev = load_previous(out.with_suffix(".json"))
+        _recs = _boot._records(CHANGES_FILE)
+        result.last_boot = _boot.last_boot(_prev, _boot.boot_info(), _recs,
+                                           _boot.uu_auto_reboot())
         rf = _boot.reboot_findings(result.last_boot)
+        # The change log only grows; and kevward's version changes leave a trace (#379).
+        from . import __version__ as _ver
+        from . import gate_log as _gl
+
         if rf:
             result.services.append(ServiceReport(service="reboot", present=True, findings=rf))
+        result.gate_log = _gl.stats(CHANGES_FILE)
+        gf = _gl.findings(_prev, result.gate_log, _recs, _ver)
+        if gf:
+            result.services.append(ServiceReport(service="kevward-log", present=True,
+                                                 findings=gf))
     except Exception:
         pass  # never break a report
     # PQC Compass (#356): run it now (as root) and summarise its result.

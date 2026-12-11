@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Fix: the ssh-gate change log vanished from the report (#379).** Since
+  0.31.0 a `policy.apply` record (its `changes` is a list) made the summary
+  fail and the whole week of ssh-gate lines was dropped. Each record is now
+  summarised on its own (a record that cannot be is listed as such), and
+  `policy.apply` / `pqc.install` / `pqc.uninstall` / `pqc.auto_install` get
+  their own lines.
+- The change log only grows: fewer records (or another first record) than at
+  the previous report → MEDIUM "ssh-gate change log shrank". report.json
+  `gate_log`. kevward's version changed without a `self.update` record →
+  INFO "kevward updated X → Y (not via ssh-gate)".
+- Sensitive operations (reboot, apply, exemption, policy, config, self-update,
+  PQC install) from a source that is neither in fail2ban's ignoreip, the
+  firewall allowlist nor `[ssh_gate] known_sources` stay MEDIUM for the 7-day
+  notice window, not only for the 2 days the source is new.
+- Japanese: the KEV summary uses the table's words, 対象外（設定） /
+  対象外（リリース）.
+
 ## 0.31.1
 
 - **fail2ban sshd jail that misses most failures (#375).** Since fail2ban
