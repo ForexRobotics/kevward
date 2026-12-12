@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.32.0
 
 - New service plugins from @Ribeiro-MD: Jenkins (#365), Elasticsearch (#366),
   Kibana (#367), Zabbix server (#368), GitLab Omnibus (#369), Cacti (#370).
