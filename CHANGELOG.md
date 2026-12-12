@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.32.1
 
 - **Fix: the daily blocklist top-up never saved the set for the next boot
   (#384).** The report service is read-only (`ProtectSystem=strict`), so
