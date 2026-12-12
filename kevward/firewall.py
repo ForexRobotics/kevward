@@ -676,9 +676,20 @@ def persist_ruleset() -> tuple[bool, str]:
     if not chk.ok:
         first = (chk.err.strip().splitlines() or ["syntax error"])[0]
         return False, f"saved ruleset failed `nft -c` validation: {first}"
+    unit = _UNIT_TEMPLATE.format(nft=nftpath, file=PERSIST_FILE)
+    try:
+        current = open(PERSIST_UNIT_FILE).read()
+    except OSError:
+        current = None
+    # #384: the daily top-up runs in the read-only report service, which may
+    # write only PERSIST_FILE. When the boot unit is already in place and
+    # enabled, saving the set is all there is to do.
+    if current == unit and run(["systemctl", "is-enabled", "--quiet", PERSIST_UNIT],
+                               timeout=10).ok:
+        return True, "saved (boot unit already enabled)"
     try:
         with open(PERSIST_UNIT_FILE, "w") as fh:
-            fh.write(_UNIT_TEMPLATE.format(nft=nftpath, file=PERSIST_FILE))
+            fh.write(unit)
     except OSError as e:
         return False, f"write failed: {e}"
     run(["systemctl", "daemon-reload"], timeout=20)
@@ -824,7 +835,9 @@ def top_up(*, ttl_days: float, min_sshd: int, extra_allow: list[str],
         errors += rerr
         saved = None
         if persist and (added or refreshed):
-            saved, _msg = persist_ruleset()
+            saved, msg = persist_ruleset()
+            if not saved:                   # say why (#384), not just "not saved"
+                errors.append(f"could not save the blocklist for the next boot: {msg}")
         return {"added": added, "refreshed": refreshed, "persisted": saved,
                 "errors": errors}
     except Exception as e:  # noqa: BLE001 - a top-up must never break a report

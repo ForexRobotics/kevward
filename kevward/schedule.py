@@ -41,7 +41,10 @@ DEFAULT_ARGS = "report --trends --audit -o /var/log/kevward/report.html"
 #: What the read-only report service must still write (#227): its reports,
 #: caches and state, and apt's package lists (``apt-get update``, #171).
 RW_PATHS = ("/var/log/kevward", "/var/cache/kevward", "/var/lib/kevward",
-            "/var/lib/apt/lists", "/var/cache/apt")
+            "/var/lib/apt/lists", "/var/cache/apt",
+            # the blocklist the daily top-up saves for the next boot (#384): that
+            # one file, not /etc/kevward (config.toml stays read-only)
+            "/etc/kevward/firewall.nft")
 #: Managed drop-in for the service: always rewritten, so hosts whose unit was
 #: written by an older kevward get the paths without touching the unit.
 SERVICE_DROPIN_NAME = "50-kevward-paths.conf"
@@ -159,7 +162,8 @@ def render_service_dropin() -> str:
     list; "-" so a missing directory never stops the report from starting."""
     return f"""# Written by `kevward schedule install` (#227); rewritten on every install.
 # ProtectSystem=strict keeps the report read-only; these are the exceptions:
-# kevward's own logs/cache/state and apt's lists for `apt-get update`.
+# kevward's own logs/cache/state, apt's lists for `apt-get update`, and the
+# saved firewall blocklist (one file) the daily top-up keeps current.
 # The audit must see the real /home and /tmp (authorized_keys, dropped files),
 # so units from older examples with ProtectHome/PrivateTmp are corrected (#246).
 [Service]
@@ -391,9 +395,9 @@ def status_warnings(props: dict[str, str], dropin_exists: bool,
     if rw_paths is not None:
         missing = missing_rw_paths(rw_paths)
         if missing:
-            warn.append(f"{SERVICE} cannot write {', '.join(missing)}: apt-get update and "
-                        "kevward's state fail in timer runs (run `sudo kevward schedule "
-                        "install`)")
+            warn.append(f"{SERVICE} cannot write {', '.join(missing)}: apt-get update, "
+                        "kevward's state or the saved blocklist fail in timer runs (run "
+                        "`sudo kevward schedule install`)")
     return warn
 
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Fix: the daily blocklist top-up never saved the set for the next boot
+  (#384).** The report service is read-only (`ProtectSystem=strict`), so
+  writing `/etc/kevward/firewall.nft` failed every morning since 0.29.2
+  (`defense.status` → `refresh.persisted: false`): IPs added since the last
+  manual `firewall apply` were lost at a reboot. The service may now write that
+  one file (config.toml stays read-only), saving no longer rewrites the boot
+  unit when it is already in place, and a failed save says why in `errors`.
+  Hosts get the new path when kevward is updated (`setup --refresh`).
+
 ## 0.32.0
 
 - New service plugins from @Ribeiro-MD: Jenkins (#365), Elasticsearch (#366),
