@@ -9,6 +9,8 @@ def test_service_and_dropin_allow_apt_and_state(tmp_path):
         line = next(ln for ln in text.splitlines() if ln.startswith("ReadWritePaths="))
         assert sch.missing_rw_paths(line.split("=", 1)[1]) == []
         assert "-/var/lib/apt/lists" in line and "-/var/lib/kevward" in line
+        # the saved blocklist, and only that file of /etc/kevward (#384)
+        assert "-/etc/kevward/firewall.nft" in line and "-/etc/kevward " not in line + " "
 
 
 def test_plan_always_rewrites_service_dropin(tmp_path):
@@ -34,8 +36,8 @@ def test_status_warns_on_old_unit():
              "RandomizedDelayUSec": "20min", "FixedRandomDelay": "yes"}
     old = "/var/log/kevward /var/cache/kevward"
     w = sch.status_warnings(props, True, old)
-    assert any("cannot write /var/lib/kevward, /var/lib/apt/lists, /var/cache/apt" in x
-               for x in w)
+    assert any("cannot write /var/lib/kevward, /var/lib/apt/lists, /var/cache/apt, "
+               "/etc/kevward/firewall.nft" in x for x in w)
     new = " ".join("-" + p for p in sch.RW_PATHS)
     assert sch.status_warnings(props, True, new) == []
     assert sch.status_warnings(props, True, None) == []      # unit not loaded: no claim
