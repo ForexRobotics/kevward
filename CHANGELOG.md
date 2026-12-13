@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Report (#387): the finding kind's key is shown next to its translation
+  ("マイナー更新 `minor_upgrade`"); the KEV summary always shows "not checked"
+  (also when 0); LOW "fail2ban sshd jail weaker than recommended" when bantime
+  is under 1 h or maxretry over 5, with the current values and how to change
+  them.
+
 ## 0.32.1
 
 - **Fix: the daily blocklist top-up never saved the set for the next boot

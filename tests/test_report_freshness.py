@@ -233,7 +233,8 @@ def test_ja_kind_cell_keeps_the_identifier():
     r = RunResult(host="h", generated_at="2026-11-29T00:00:00+00:00", os="Linux",
                   services=[ServiceReport(service="php", present=True, findings=[f])])
     html = render(r, lang="ja")
-    assert "<td class='kind' title='minor_upgrade'>マイナー更新</td>" in html
+    assert ("<td class='kind' title='minor_upgrade'>マイナー更新 "
+            "<span class='muted' style='font-size:11px'>minor_upgrade</span></td>") in html
     assert "data-kind='minor_upgrade'" in html
     d = report_data(r)
     assert d["services"][0]["findings"][0]["kind"] == "minor_upgrade"   # never translated

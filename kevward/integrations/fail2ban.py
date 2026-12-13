@@ -266,3 +266,46 @@ def jail_findings(sshd: dict | None, ssh_attempts_24h: int | None,
                 "logpath (fail2ban-client status sshd). Right after a fail2ban "
                 "restart this can be a false alarm." + _unit_hint(sshd, unit_exists)),
     )]
+
+
+#: below this ban the same sources come straight back (#387)
+WEAK_BANTIME_S = 3600
+#: above this many failures per findtime the jail lets a lot through (#387)
+WEAK_MAXRETRY = 5
+
+
+def weak_jail_findings(sshd: dict | None) -> list:
+    """LOW when the sshd jail is weaker than recommended: bans under an hour,
+    or more than 5 failures allowed per findtime. Pure; nothing when the
+    settings could not be read."""
+    from ..model import Finding, FindingKind, Severity
+
+    if not sshd or sshd.get("bantime") is None:
+        return []
+    bt, mr, ft = sshd.get("bantime"), sshd.get("maxretry"), sshd.get("findtime")
+    weak = []
+    if 0 <= int(bt) < WEAK_BANTIME_S:
+        weak.append(f"bantime {_span_txt(int(bt))}")
+    if mr is not None and int(mr) > WEAK_MAXRETRY:
+        weak.append(f"maxretry {mr}")
+    if not weak:
+        return []
+    now = (f"bantime {_span_txt(int(bt))}" if int(bt) >= 0 else "bantime permanent") + \
+        (f", findtime {_span_txt(int(ft))}" if ft is not None else "") + \
+        (f", maxretry {mr}" if mr is not None else "")
+    return [Finding(
+        "fail2ban", FindingKind.CONFIG, Severity.LOW,
+        f"fail2ban sshd jail weaker than recommended ({', '.join(weak)})",
+        detail=(f"Now: {now}. A short ban lets the same sources come straight back and keeps "
+                "\"banned now\" near 0. Recommended: bantime >= 1h, maxretry <= 5 (many "
+                "use bantime = 1h, findtime = 1d, maxretry = 3, or bantime.increment = true). "
+                "Set them in /etc/fail2ban/jail.local under [sshd], then "
+                "`sudo systemctl reload fail2ban`."))]
+
+
+def _span_txt(sec: int) -> str:
+    for unit, n in (("d", 86400), ("h", 3600), ("min", 60)):
+        if sec and sec % n == 0:
+            return f"{sec // n} {unit}"
+    return f"{sec} s"
+

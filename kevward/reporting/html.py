@@ -465,7 +465,11 @@ def render(result: RunResult, lang: str | None = None) -> str:
                 f"data-kind='{_esc(kind)}'>"
                 f"<td><span class='pill' style='background:{_SEV_COLOR.get(sev,'#777')}'>"
                 f"{_esc(t(sev))}</span></td><td>{_esc(f.service)}</td>"
-                f"<td class='kind' title='{_esc(kind)}'>{_esc(t(kind))}</td>"
+                f"<td class='kind' title='{_esc(kind)}'>{_esc(t(kind))}"
+                # the untranslated key next to the translated word, for grep and
+                # for comparing with the English report (#387)
+                + (f" <span class='muted' style='font-size:11px'>{_esc(kind)}</span>"
+                   if t(kind) != kind else "") + "</td>"
                 f"<td>{_esc(f.title)}{_change_badge(f, t)}{_finding_extra(f, t)}</td>"
                 f"<td class='cve'>{_esc(f.cve or '')}</td></tr>"
             )
@@ -690,6 +694,8 @@ def render(result: RunResult, lang: str | None = None) -> str:
             if trends.get("unchecked_count"):
                 applic_line += t(" · <b style='color:#b8860b'>{n}</b> not checked",
                                  n=trends["unchecked_count"])
+            else:            # always shown: 0 means every lookup completed (#387)
+                applic_line += t(" · {n} not checked", n=0)
             _cc = trends.get("cve_cache") or {}
             if _cc and not _cc.get("writable", True):
                 applic_line += t(
