@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.32.2
 
 - Report (#387): the finding kind's key is shown next to its translation
   ("マイナー更新 `minor_upgrade`"); the KEV summary always shows "not checked"
