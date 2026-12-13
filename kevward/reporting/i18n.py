@@ -123,6 +123,7 @@ JA: dict[str, str] = {
     " · {n} n/a for this release": " · 対象外（リリース） {n}",
     " · <b style='color:#b8860b'>{n}</b> not checked":
         " · 未確認 <b style='color:#b8860b'>{n}</b>",
+    " · {n} not checked": " · 未確認 {n}",
     "<br><b style='color:#b8860b'>CVE cache not writable ({dir})</b> — run as root "
     "or set XDG_CACHE_HOME; 'not checked' CVEs will not resolve":
         "<br><b style='color:#b8860b'>CVE キャッシュに書き込めません（{dir}）</b> — "
@@ -413,6 +414,7 @@ DE: dict[str, str] = {
         ' · {n} nicht betroffen (Release)',
     " · <b style='color:#b8860b'>{n}</b> not checked":
         " · <b style='color:#b8860b'>{n}</b> nicht geprüft",
+    " · {n} not checked": " · {n} nicht geprüft",
     "<br><b style='color:#b8860b'>CVE cache not writable ({dir})</b> — run as root or set "
     "XDG_CACHE_HOME; 'not checked' CVEs will not resolve":
         "<br><b style='color:#b8860b'>CVE-Cache nicht beschreibbar ({dir})</b> — als root "

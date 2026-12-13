@@ -503,6 +503,9 @@ def _cmd_report(args) -> Path:
         f2b_fs = fail2ban.jail_findings(
             (result.attackers.get("fail2ban") or {}).get("sshd"),
             _lw.get("ssh_attempts_24h"), _lw.get("ssh_attempts_since"))
+        # a jail that bans too briefly or lets too many tries through (#387)
+        f2b_fs += fail2ban.weak_jail_findings(
+            (result.attackers.get("fail2ban") or {}).get("sshd"))
         if f2b_fs:
             from .model import ServiceReport
             result.services.append(ServiceReport(service="fail2ban", present=True,
