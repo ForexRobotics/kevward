@@ -308,7 +308,9 @@ client to port 9001, a metrics agent) can be listed in
 `"<process>:<port>@<cidr>"`. They are then summarised as one
 `allowed outbound: N` line instead of an "unexpected outbound" row each run.
 A shell or interpreter with an outbound socket (possible reverse shell) is
-reported regardless.
+reported regardless. Rules that should match every day can also be listed in
+`[audit] expect_outbound_daily` (e.g. `["tor:9001"]`): when one has matched
+nothing in every report for about a day, `report --audit` adds a LOW finding.
 
 To fold the audit into your daily HTML report (so one page shows posture,
 attackers *and* intrusion indicators), add `--audit` to `report`:

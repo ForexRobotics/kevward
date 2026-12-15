@@ -67,6 +67,10 @@ min_sshd_failures = 20     # sshd failures for an IP to qualify (bans always do)
 # in one "allowed outbound: N" line instead of listed; a shell-owned socket
 # (possible reverse shell) is always reported. "*:*" is rejected.
 # allowed_outbound = ["tor:9001", "node-exporter:9100", "*:5222@203.0.113.0/24"]
+# Of those, the ones that should connect every day (#390): when such a rule
+# has matched nothing in every report for about a day, a LOW finding says so
+# (e.g. tor running but no longer reaching the network).
+# expect_outbound_daily = ["tor:9001"]
 
 # --------------------------------------------------------------------------- #
 # CISA KEV matching (`trends`, `report --trends`)

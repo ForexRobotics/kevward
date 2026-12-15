@@ -99,6 +99,9 @@ class AuditConfig:
     # connections are not listed as "unexpected outbound" (only counted);
     # a shell-owned socket is always reported.
     allowed_outbound: list[str] = field(default_factory=list)
+    # Of those, the ones that should be seen every day, e.g. ["tor:9001"]
+    # (#390): idle in every report for a day or more → a LOW finding.
+    expect_outbound_daily: list[str] = field(default_factory=list)
 
 
 @dataclass

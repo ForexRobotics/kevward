@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- Report (#390): a security update's link now shows the Ubuntu Security
+  Notice it is and its CVEs (`USN-9796-1 · CVE-…, CVE-… (+N)`) and opens that
+  notice, instead of a generic "advisories" search. Looked up in Ubuntu's
+  notices JSON by source package and exact candidate version; cached 12 h,
+  bounded, and falls back to the old link offline. JSON: `advisory`, `cves`.
+- Report (#390): an apt row for a package of a service's source package (e.g.
+  `nginx-common` from `nginx`) at the same version as that service's row is
+  folded into it, so one update is no longer two rows and two `high`s.
+- audit (#390): `[audit] expect_outbound_daily` lists `allowed_outbound` rules
+  that should match every day; after about a day at 0 in every report,
+  `report --audit` adds a LOW "expected outbound … not seen for N days".
+  Host-only, like `allowed_outbound`. JSON: `audit_outbound_idle_since`.
+- Report (#390): the `allowed outbound: 0 (…)` explanation is translated
+  (JA: 「tor は動作中、スキャン時点の接続なし」).
+
 ## 0.32.2
 
 - Report (#387): the finding kind's key is shown next to its translation

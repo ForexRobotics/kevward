@@ -17,6 +17,7 @@ do not know.
 | `severity` | enum | `critical`, `high`, `medium`, `low`, `info` |
 | `title`, `detail` | string | human-readable; wording may change |
 | `current_version`, `fixed_version`, `cve`, `ref`, `url`, `origin` | string or null | |
+| `advisory`, `cves` | string or null (e.g. `USN-9796-1`), list of CVE ids: the Ubuntu Security Notice a security update is (#390); `url` then opens that notice | yes / no |
 | `reboot_required` | bool | |
 | `packages` | list of string | |
 | `change` | `new_check` / `new` / `escalated` or null | `report` only (#325): since the previous report.json. `new_check`: that plugin did not run last time and kevward's version changed; `new`: the check ran but this finding was not there; `escalated`: higher severity, or `minor_upgrade` → `security_update`. Null when unchanged or with no previous report |
@@ -55,6 +56,7 @@ Other keys of a finding (apt details) may be present.
 | `audit` | list of Finding | yes (no `--audit`) |
 | `audit_allowed_outbound`, `audit_allowed_forced` | object rule → count | no |
 | `audit_allowed_running` | object rule → bool (#335): for `allowed_outbound` rules that matched no connection, whether a process of that name is running; rules for any process (`*`) are left out | no |
+| `audit_outbound_idle_since` | object rule → ISO time (#390): first report of each `allowed_outbound` rule's current run at 0 connections | no |
 | `audit_recognised` | object product → sockets recognised as multipass / LXD plumbing | no |
 | `audit_rules` | object | no |
 | `apt_refresh` | object (`state`, `seconds`, `error`, `lists_updated_at`) | no |

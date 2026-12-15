@@ -158,6 +158,9 @@ def _old_packages(f, t: Translator = _EN) -> str:
     return _esc(text)
 
 
+_MAX_CVES = 3
+
+
 def _finding_extra(f, t: Translator = _EN) -> str:
     """Package list for grouped apt findings and a link to the advisories
     (#143); which packages are still old and which already upgraded (#174)."""
@@ -169,7 +172,15 @@ def _finding_extra(f, t: Translator = _EN) -> str:
     elif len(pkgs) > 1:
         bits.append(_esc(", ".join(pkgs)))
     url = getattr(f, "url", None)
-    if url and url.startswith("https://"):
+    adv = getattr(f, "advisory", None)
+    if url and url.startswith("https://") and adv:
+        # the notice itself with its CVEs (#390)
+        cves = list(getattr(f, "cves", None) or [])
+        label = adv + (" · " + ", ".join(cves[:_MAX_CVES]) if cves else "")
+        if len(cves) > _MAX_CVES:
+            label += f" (+{len(cves) - _MAX_CVES})"
+        bits.append(f"<a href='{_esc(url)}' rel='noopener'>{_esc(label)}</a>")
+    elif url and url.startswith("https://"):
         bits.append(f"<a href='{_esc(url)}' rel='noopener'>{t('advisories')}</a>")
     if not bits:
         return ""
@@ -269,14 +280,20 @@ def _pkg_keys(f) -> list[tuple]:
 
 
 def _service_pkg_keys(result: RunResult) -> set:
-    """Package changes reported by a service plugin (anything but "apt")."""
-    return {
-        k
-        for svc in result.services
-        if svc.present and svc.service != "apt"
-        for f in svc.findings
-        for k in _pkg_keys(f)
-    }
+    """Package changes reported by a service plugin (anything but "apt"):
+    (package, new version) and, #390, ("src:<source>", new version) — so an
+    apt row for another binary of the same source and candidate (nginx-common
+    next to the nginx plugin's nginx) counts as the same update."""
+    keys = set()
+    for svc in result.services:
+        if not svc.present or svc.service == "apt":
+            continue
+        for f in svc.findings:
+            pk = _pkg_keys(f)
+            keys.update(pk)
+            if pk and getattr(f, "source_package", None):
+                keys.add((f"src:{f.source_package}", f.fixed_version))
+    return keys
 
 
 def _without_owned(f, owned: set):
@@ -287,6 +304,9 @@ def _without_owned(f, owned: set):
     keys = _pkg_keys(f)
     if not keys:
         return f
+    src = getattr(f, "source_package", None)
+    if src and (f"src:{src}", f.fixed_version) in owned:
+        return None          # same source, same candidate: the service row has it (#390)
     left = [p for p, v in keys if (p, v) not in owned]
     if not left:
         return None
@@ -312,7 +332,7 @@ def _allowed_note(result: RunResult, t: Translator = _EN) -> str:
     """One line for outbound connections silenced by [audit] allowed_outbound."""
     from ..audit import allowed_summary
     hits = getattr(result, "audit_allowed_outbound", None)
-    line = allowed_summary(hits, getattr(result, "audit_allowed_running", None))
+    line = allowed_summary(hits, getattr(result, "audit_allowed_running", None), t)
     if not line:
         return ""
     msg = ("{line} — matched <code>[audit] allowed_outbound</code>" if sum(hits.values())

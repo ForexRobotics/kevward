@@ -34,6 +34,8 @@ class RunResult:
     audit: list[Finding] | None = None
     # [audit] allowed_outbound matches: rule -> connections silenced (#155).
     audit_allowed_outbound: dict[str, int] = field(default_factory=dict)
+    # allowed_outbound rule → first report of its current idle run (#390)
+    audit_outbound_idle_since: dict[str, str] = field(default_factory=dict)
     # rule with no connection -> is its program running (#335)
     audit_allowed_running: dict[str, bool] = field(default_factory=dict)
     audit_allowed_forced: dict[str, int] = field(default_factory=dict)
@@ -129,6 +131,7 @@ class RunResult:
             "attackers": self.attackers,
             "audit": None if self.audit is None else [f.to_dict() for f in self.audit],
             "audit_allowed_outbound": self.audit_allowed_outbound,
+            "audit_outbound_idle_since": self.audit_outbound_idle_since,
             "audit_allowed_running": self.audit_allowed_running,
             "audit_allowed_forced": self.audit_allowed_forced,
             "audit_recognised": self.audit_recognised,
@@ -614,8 +617,10 @@ def run(cfg: Config, do_apply: bool = False, dry_run: bool = True,
                 claimed=claimed if apply_this else None,
             )
         )
+    from .integrations import notices
     from .plugins import _apt
 
+    notices.enrich(result.services)   # USN number and CVEs (#390)
     result.reboot_after = reboot_scope(result.services, cfg)
     result.apt_refresh = dict(_apt.REFRESH or {})
     stale = apt_refresh_findings(result.apt_refresh) + [

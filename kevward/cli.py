@@ -534,6 +534,19 @@ def _cmd_report(args) -> Path:
         result.audit_allowed_forced = notes.get("allowed_forced_hits") or {}
         result.audit_recognised = notes.get("recognised_sockets") or {}
         result.audit_rules = audit_rule_counts(cfg)
+        try:   # an expected daily connection that stopped (#390)
+            from .reporting.changes import load_previous as _lp
+
+            _out = Path(args.output) if args.output else cfg.report_dir / "report.html"
+            _prev = _lp(_out.with_suffix(".json")) or {}
+            result.audit_outbound_idle_since = ad.idle_since(
+                _prev.get("audit_outbound_idle_since"), result.audit_allowed_outbound,
+                result.generated_at)
+            result.audit += ad.expected_idle_findings(
+                cfg.audit.expect_outbound_daily, result.audit_outbound_idle_since,
+                result.generated_at)
+        except Exception:
+            pass  # never break a report
     from .reporting.html import render
     out = Path(args.output) if args.output else cfg.report_dir / "report.html"
     # Blocklist expected but not loaded (#244): a HIGH finding, counted.

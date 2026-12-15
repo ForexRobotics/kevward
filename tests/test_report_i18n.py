@@ -27,6 +27,9 @@ INDIRECT = [
     "applicable", "fixed", "possible", "unchecked", "n/a (config)", "n/a (release)",
     "YES", "no", "after pending updates", "none", "unknown",
     "only after updates excluded by this host's settings",
+    # translated in audit.allowed_summary with the report's t (#390)
+    "{proc} is running, no connection at scan time", "no {proc} process found",
+    "rules: {rules}; no matching connection at scan time", "no match: {rules}",
     "({n} entry)", "({n} entries)", "n/a on this host", "why",
     "No package or config findings (audit indicators are listed below).", "No findings.",
     "{line} — matched <code>[audit] allowed_outbound</code>",
