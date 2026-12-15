@@ -263,6 +263,12 @@ JA: dict[str, str] = {
     "{n} s": "{n} 秒",
     # --- #376 ---
     "(previous report at {at}: {before}, {change})": "（前回のレポート {at}: {before}、{change}）",
+    # --- #390 allowed outbound ---
+    "{proc} is running, no connection at scan time": "{proc} は動作中、スキャン時点の接続なし",
+    "no {proc} process found": "{proc} のプロセスが見つからない",
+    "rules: {rules}; no matching connection at scan time":
+        "ルール: {rules}、スキャン時点で一致する接続なし",
+    "no match: {rules}": "一致なし: {rules}",
 }
 
 # German (requested with the console's L10N). Machine-assisted; native
@@ -582,6 +588,13 @@ DE: dict[str, str] = {
     # --- #376 ---
     "(previous report at {at}: {before}, {change})":
         "(vorheriger Bericht {at}: {before}, {change})",
+    # --- #390 allowed outbound ---
+    "{proc} is running, no connection at scan time":
+        "{proc} läuft, keine Verbindung zum Prüfzeitpunkt",
+    "no {proc} process found": "kein {proc}-Prozess gefunden",
+    "rules: {rules}; no matching connection at scan time":
+        "Regeln: {rules}; keine passende Verbindung zum Prüfzeitpunkt",
+    "no match: {rules}": "kein Treffer: {rules}",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"ja": JA, "de": DE}

@@ -1750,18 +1750,61 @@ def forced_summary(hits: dict[str, int] | None) -> str:
     return f"allowed forced commands: {total} ({matched}{tail})"
 
 
-def _idle_rule(rule: str, running: dict[str, bool]) -> str:
+def _tr(msg: str, **kw) -> str:
+    return msg.format(**kw) if kw else msg
+
+
+def _idle_rule(rule: str, running: dict[str, bool], t=_tr) -> str:
     """``tor:9001 — tor is running, no connection at scan time`` (#335)."""
     if rule not in running:
         return rule
     proc = rule.split("@", 1)[0].rpartition(":")[0]
     if running[rule]:
-        return f"{rule} — {proc} is running, no connection at scan time"
-    return f"{rule} — no {proc} process found"
+        return f"{rule} — " + t("{proc} is running, no connection at scan time", proc=proc)
+    return f"{rule} — " + t("no {proc} process found", proc=proc)
+
+
+def idle_since(prev: dict | None, hits: dict[str, int], now: str) -> dict[str, str]:
+    """Rule → when it was first seen idle in an unbroken run of reports
+    (#390). A rule with a connection now drops out. Pure."""
+    prev = prev or {}
+    return {r: prev.get(r, now) for r, n in sorted(hits.items()) if not n}
+
+
+def expected_idle_findings(expect: list[str], since: dict[str, str], now: str,
+                           min_hours: float = 20.0) -> list[Finding]:
+    """LOW for a rule expected every day that has been idle in every report
+    for about a day or more (#390). Pure."""
+    from datetime import datetime
+
+    def _t(s):
+        try:
+            return datetime.fromisoformat(str(s))
+        except ValueError:
+            return None
+
+    out = []
+    n = _t(now)
+    for rule in sorted(set(expect or [])):
+        s0 = _t(since.get(rule)) if rule in since else None
+        if n is None or s0 is None:
+            continue
+        hours = (n - s0).total_seconds() / 3600
+        if hours < min_hours:
+            continue
+        days = max(1, round(hours / 24))
+        out.append(_f(Severity.LOW,
+                      f"expected outbound {rule} not seen for {days} day"
+                      f"{'s' if days != 1 else ''}",
+                      detail=(f"[audit] expect_outbound_daily lists {rule}, but no report "
+                              f"since {since[rule]} saw such a connection. The program "
+                              "may be running yet not connecting (blocked, misconfigured, "
+                              "or replaced): check it and its logs.")))
+    return out
 
 
 def allowed_summary(hits: dict[str, int] | None,
-                    running: dict[str, bool] | None = None) -> str:
+                    running: dict[str, bool] | None = None, t=_tr) -> str:
     """``allowed outbound: 2 (tor:9001)``; with rules but no match (#175)
     ``allowed outbound: 0 (rules: tor:9001; no matching connection at scan
     time)``; "" when no rule is configured. With ``running`` (#335), each rule
@@ -1776,14 +1819,14 @@ def allowed_summary(hits: dict[str, int] | None,
     if total == 0:
         if any(k in running for k in idle):
             return "allowed outbound: 0 (" + "; ".join(
-                _idle_rule(k, running) for k in idle) + ")"
-        return (f"allowed outbound: 0 (rules: {', '.join(sorted(hits))}; "
-                "no matching connection at scan time)")
+                _idle_rule(k, running, t) for k in idle) + ")"
+        return ("allowed outbound: 0 (" + t("rules: {rules}; no matching connection at "
+                                            "scan time", rules=", ".join(sorted(hits))) + ")")
     matched = {k: v for k, v in hits.items() if v}
     rules = ", ".join(f"{k} ×{v}" if v > 1 and len(matched) > 1 else k
                       for k, v in sorted(matched.items()))
-    tail = (f"; no match: {', '.join(_idle_rule(k, running) for k in idle)}"
-            if idle else "")
+    tail = ("; " + t("no match: {rules}", rules=", ".join(_idle_rule(k, running, t)
+                                                       for k in idle)) if idle else "")
     return f"allowed outbound: {total} ({rules}{tail})"
 
 
