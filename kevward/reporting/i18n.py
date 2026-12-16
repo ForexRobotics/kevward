@@ -269,6 +269,27 @@ JA: dict[str, str] = {
     "rules: {rules}; no matching connection at scan time":
         "ルール: {rules}、スキャン時点で一致する接続なし",
     "no match: {rules}": "一致なし: {rules}",
+    # --- #393 ssh-gate sources ---
+    "NEW source: {kinds} via ssh-gate from {src}{host}{key} — {n} operation(s) {span}{jobs}":
+        "初めての接続元：{src}{host} から ssh-gate 経由で {kinds}{key} — {n} 件 {span}{jobs}",
+    "NEW source: {kinds} via ssh-gate from {src}{host}{key} — {n} operation(s) {span}{jobs}"
+    ", and it exempted itself from fail2ban":
+        "初めての接続元：{src}{host} から ssh-gate 経由で {kinds}{key} — {n} 件 {span}{jobs}"
+        "。さらに自分を fail2ban の除外に登録した",
+    "{kinds} via ssh-gate from {src}{host}, a source this host does not know{key} — "
+    "{n} operation(s) {span}{jobs}":
+        "このホストが知らない接続元 {src}{host} から ssh-gate 経由で {kinds}{key} — "
+        "{n} 件 {span}{jobs}",
+    "(report {h} h earlier, at {at}: {before}, {change})":
+        "（{h} 時間前のレポート {at}: {before}、{change}）",
+    "network": "ネットワーク経由",
+    "adjacent": "隣接ネットワーク",
+    "local": "ローカル",
+    "physical": "物理アクセス",
+    "Ubuntu priority {p}": "Ubuntu の優先度 {p}",
+    "negligible": "ごく低",
+    "up {up}; ": "稼働 {up}、",
+    "TCP sockets: {socks}": "TCP ソケット: {socks}",
 }
 
 # German (requested with the console's L10N). Machine-assisted; native
@@ -595,6 +616,28 @@ DE: dict[str, str] = {
     "rules: {rules}; no matching connection at scan time":
         "Regeln: {rules}; keine passende Verbindung zum Prüfzeitpunkt",
     "no match: {rules}": "kein Treffer: {rules}",
+    # --- #393 ssh-gate sources ---
+    "NEW source: {kinds} via ssh-gate from {src}{host}{key} — {n} operation(s) {span}{jobs}":
+        "NEUE Quelle: {kinds} über ssh-gate von {src}{host}{key} — {n} Vorgang/Vorgänge "
+        "{span}{jobs}",
+    "NEW source: {kinds} via ssh-gate from {src}{host}{key} — {n} operation(s) {span}{jobs}"
+    ", and it exempted itself from fail2ban":
+        "NEUE Quelle: {kinds} über ssh-gate von {src}{host}{key} — {n} Vorgang/Vorgänge "
+        "{span}{jobs}, und sie hat sich selbst von fail2ban ausgenommen",
+    "{kinds} via ssh-gate from {src}{host}, a source this host does not know{key} — "
+    "{n} operation(s) {span}{jobs}":
+        "{kinds} über ssh-gate von {src}{host}, einer diesem Host unbekannten Quelle{key} — "
+        "{n} Vorgang/Vorgänge {span}{jobs}",
+    "(report {h} h earlier, at {at}: {before}, {change})":
+        "(Bericht von vor {h} h, {at}: {before}, {change})",
+    "network": "über das Netzwerk",
+    "adjacent": "angrenzendes Netz",
+    "local": "lokal",
+    "physical": "physischer Zugang",
+    "Ubuntu priority {p}": "Ubuntu-Priorität {p}",
+    "negligible": "vernachlässigbar",
+    "up {up}; ": "läuft seit {up}; ",
+    "TCP sockets: {socks}": "TCP-Sockets: {socks}",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"ja": JA, "de": DE}

@@ -62,6 +62,7 @@ def test_lookup_fetches_once_and_fails_soft(tmp_path, monkeypatch):
 
 
 def test_enrich_sets_usn_cves_and_link_and_renders_them(monkeypatch):
+    monkeypatch.setattr(notices.usn, "fetch_cve", lambda cve, timeout=8: None)
     monkeypatch.setattr(notices, "lookup",
                         lambda s, c, v: notices.match(DATA, s, c, v))
     f = _sec("apt", "nginx-common", "nginx", "1.24.0-2ubuntu7.23",

@@ -71,18 +71,57 @@ def _attack(att: dict) -> dict:
     }
 
 
-def previous_attack(path: Path) -> dict | None:
-    """The attack numbers of the previous report.json at ``path`` (read before
-    it is replaced), for day-over-day comparison (#225). None if absent."""
+#: A comparison base younger than this is not "the previous day" (#393): a
+#: report rebuilt after an apply would overlap today's 24 h window.
+BASE_MIN_HOURS = 20.0
+
+
+def _hours_before(now, then) -> float | None:
+    from datetime import datetime, timezone
+
+    try:
+        a = datetime.fromisoformat(str(now).replace("Z", "+00:00"))
+        b = datetime.fromisoformat(str(then).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    a = a if a.tzinfo else a.replace(tzinfo=timezone.utc)
+    b = b if b.tzinfo else b.replace(tzinfo=timezone.utc)
+    return (a - b).total_seconds() / 3600
+
+
+def previous_attack(path: Path, now: str | None = None) -> dict | None:
+    """The attack numbers to compare today's with (#225), from the previous
+    report.json at ``path`` (read before it is replaced). None if absent.
+
+    #393: when that report is less than BASE_MIN_HOURS old (rebuilt after an
+    apply), the base it compared with itself is carried forward if that one
+    is old enough; of the candidates at least that old, the one closest to
+    24 h wins. ``hours`` says how far back the chosen base is."""
     try:
         prev = json.loads(path.read_text(encoding="utf-8"))
         att = prev["summary"]["attack"]
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    return {"generated_at": prev.get("generated_at"),
-            "ssh_failed_24h": att.get("ssh_failed_24h"),
-            "ssh_failed_total": att.get("ssh_failed_total"),
-            "fail2ban_bans_total": att.get("fail2ban_bans_total")}
+    own = {"generated_at": prev.get("generated_at"),
+           "ssh_failed_24h": att.get("ssh_failed_24h"),
+           "ssh_failed_total": att.get("ssh_failed_total"),
+           "fail2ban_bans_total": att.get("fail2ban_bans_total")}
+    if now is None:
+        return own
+    cands = [own]
+    carried = att.get("previous")
+    if isinstance(carried, dict) and carried.get("generated_at"):
+        cands.append({k: carried.get(k) for k in own})
+    aged = [(h, c) for c in cands
+            if (h := _hours_before(now, c.get("generated_at"))) is not None]
+    ok = [(h, c) for h, c in aged if h >= BASE_MIN_HOURS]
+    if ok:
+        h, best = min(ok, key=lambda hc: abs(hc[0] - 24))
+    elif aged:
+        h, best = aged[0]
+    else:
+        return own
+    return {**best, "hours": round(h, 1)}
 
 
 def change_pct(cur, prev) -> int | None:

@@ -103,6 +103,33 @@ def lookup(source: str, codename: str, version: str) -> dict | None:
     return match(data, source, codename, version)
 
 
+PRIORITIES = ["negligible", "low", "medium", "high", "critical"]
+VECTORS = ["network", "adjacent", "local", "physical"]
+MAX_CVES_PER_UPDATE = 5
+MAX_CVE_LOOKUPS = 40
+
+
+def cve_traits(cve_jsons) -> tuple[str | None, list[str]]:
+    """Highest Ubuntu priority and the attack vectors over these per-CVE
+    JSONs (``ubuntu.com/security/cves/<id>.json``). Pure."""
+    pri, vec = None, set()
+    for d in cve_jsons:
+        if not isinstance(d, dict):
+            continue
+        p = str(d.get("priority") or "").lower()
+        if p in PRIORITIES and (pri is None or PRIORITIES.index(p) > PRIORITIES.index(pri)):
+            pri = p
+        try:
+            av = str(d["impact"]["baseMetricV3"]["cvssV3"]["attackVector"]).lower()
+        except (KeyError, TypeError):
+            continue
+        if av == "adjacent_network":
+            av = "adjacent"
+        if av in VECTORS:
+            vec.add(av)
+    return pri, [v for v in VECTORS if v in vec]
+
+
 def enrich(services, codename: str | None = None) -> None:
     """Give security_update findings with a source package their USN and CVEs
     (in place). Bounded by MAX_LOOKUPS and BUDGET_S; never raises."""
@@ -110,7 +137,20 @@ def enrich(services, codename: str | None = None) -> None:
         codename = codename if codename is not None else usn.host_codename()
         if not codename:
             return
-        start, done, seen = time.monotonic(), 0, {}
+        start, done, seen, traits, looked = time.monotonic(), 0, {}, {}, [0]
+
+        def _traits(cves):
+            key = tuple(cves[:MAX_CVES_PER_UPDATE])
+            if key not in traits:
+                js = []
+                for c in key:
+                    if looked[0] >= MAX_CVE_LOOKUPS or time.monotonic() - start > BUDGET_S:
+                        js.append(usn.cached_cve(c))
+                        continue
+                    looked[0] += 1
+                    js.append(usn.fetch_cve(c))
+                traits[key] = cve_traits(js)
+            return traits[key]
         for svc in services:
             for i, f in enumerate(svc.findings):
                 if (getattr(f.kind, "value", f.kind) != "security_update"
@@ -124,7 +164,9 @@ def enrich(services, codename: str | None = None) -> None:
                     seen[key] = lookup(f.source_package, codename, f.fixed_version)
                 n = seen[key]
                 if n:
+                    pri, vec = _traits(n["cves"]) if n["cves"] else (None, [])
                     svc.findings[i] = replace(f, advisory=n["id"], cves=list(n["cves"]),
-                                              url=NOTICE_PAGE.format(id=n["id"]))
+                                              url=NOTICE_PAGE.format(id=n["id"]),
+                                              priority=pri, attack_vectors=vec)
     except Exception:
         return

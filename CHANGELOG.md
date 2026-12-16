@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- ssh-gate (#393): a NEW / unknown source line names the address's reverse
+  DNS name, the number of operations, the first–last time (UTC) and the apply
+  jobs, and is translated (JA 「初めての接続元：…」). `[ssh_gate] lookup_asn`
+  (off by default, host-only) adds the AS via Team Cymru's whois.
+- ssh-gate (#393): "packages applied" names what went in, with versions
+  (from the reviewed plan; `versions` in the job result).
+- apply (#393): when the mirror answers 404 for some archives (Ubuntu still
+  publishing), the lists are refreshed and the other packages installed in
+  one retry; the source packages with missing archives are held back whole
+  and reported as "not on the mirror yet".
+- Report (#393): the sshd day-over-day base skips a report less than 20 h
+  old (one rebuilt after an apply) and uses the base it carried; when no
+  base is about a day old the line says "report N h earlier".
+- Report (#393): security updates show Ubuntu's priority and the CVEs'
+  attack vectors (network / local) next to the USN.
+- audit (#393): an idle `allowed_outbound` rule whose program runs shows how
+  long it has run and its TCP sockets (`[up 3 d; TCP sockets: LISTEN 1,
+  SYN-SENT 2]`); the `expect_outbound_daily` finding says when the rule
+  last matched.
 - Report (#390): a security update's link now shows the Ubuntu Security
   Notice it is and its CVEs (`USN-9796-1 · CVE-…, CVE-… (+N)`) and opens that
   notice, instead of a generic "advisories" search. Looked up in Ubuntu's

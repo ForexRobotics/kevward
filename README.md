@@ -569,6 +569,9 @@ this host exempts it (fail2ban `ignoreip`, kevward's firewall allowlist,
 from a new network ban it. An operation from an address never seen before
 and not exempt is reported at medium for 2 days ("NEW source: … via ssh-gate
 from …"); add the address to `[ssh_gate] known_sources` if it is yours.
+The line names the address's reverse DNS name, how many operations it made
+and when (UTC), and the apply jobs; `[ssh_gate] lookup_asn = true` adds its
+AS (a whois query to Team Cymru, so off by default).
 `client.exempt` (operate, no arguments) keeps one fail2ban exemption per
 named console key: it puts the caller's own address (from the SSH connection,
 never an argument) into the key's slot and drops the address that was there,

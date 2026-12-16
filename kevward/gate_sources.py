@@ -183,8 +183,108 @@ def _self_exempted(recs: list[dict], client: str) -> bool:
                and matches(client, [r["address"]]) for r in recs)
 
 
+# --- what a source is (#393) ---------------------------------------------------------
+
+def reverse_name(address: str, timeout: float = 2.0) -> str | None:
+    """PTR of ``address`` (the host's own resolver), or None. Bounded; never
+    raises."""
+    import concurrent.futures as cf
+    import socket
+
+    try:
+        ipaddress.ip_address(address)
+    except ValueError:
+        return None
+    ex = cf.ThreadPoolExecutor(max_workers=1)
+    try:
+        name = ex.submit(socket.gethostbyaddr, address).result(timeout=timeout)[0]
+    except Exception:
+        return None
+    finally:
+        ex.shutdown(wait=False)
+    name = str(name).rstrip(".")
+    return name if re.fullmatch(r"[A-Za-z0-9._-]{1,253}", name) else None
+
+
+def asn_name(address: str, timeout: float = 3.0) -> str | None:
+    """``AS9605 DOCOMO …`` from Team Cymru's whois (TCP 43), or None. Only
+    called when ``[ssh_gate] lookup_asn`` is on: it sends the address to a
+    third party. Never raises."""
+    import socket
+
+    try:
+        ipaddress.ip_address(address)
+        with socket.create_connection(("whois.cymru.com", 43), timeout=timeout) as c:
+            c.settimeout(timeout)
+            c.sendall(f" -v {address}\r\n".encode())
+            buf = b""
+            while len(buf) < 8192:
+                chunk = c.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+    except Exception:
+        return None
+    for line in reversed(buf.decode("utf-8", "replace").splitlines()):
+        cols = [x.strip() for x in line.split("|")]
+        if len(cols) >= 7 and cols[0].isdigit():
+            name = re.sub(r"[^\w .,&()-]", "", cols[6])[:60].strip()
+            return f"AS{cols[0]}" + (f" {name}" if name else "")
+    return None
+
+
+def describe_source(address: str, *, asn: bool = False, ptr=reverse_name,
+                    whois=asn_name) -> str:
+    """`` (name; AS…)`` after an address, or ''. Never raises."""
+    bits = []
+    try:
+        n = ptr(address)
+        if n:
+            bits.append(n)
+        if asn:
+            a = whois(address)
+            if a:
+                bits.append(a)
+    except Exception:
+        pass
+    return f" ({'; '.join(bits)})" if bits else ""
+
+
+def _hm(t: datetime) -> str:
+    return t.astimezone(timezone.utc).strftime("%m-%d %H:%M")
+
+
+def _span(recs: list[dict]) -> str:
+    """``12-16 22:05–22:09 UTC`` over these records' times. Pure."""
+    ts = sorted(t for r in recs if (t := _t(r)) is not None)
+    if not ts:
+        return ""
+    a, b = _hm(ts[0]), _hm(ts[-1])
+    if a == b:
+        return f"{a} UTC"
+    if a[:5] == b[:5]:
+        b = b[6:]
+    return f"{a}–{b} UTC"
+
+
+def _jobs(recs: list[dict]) -> str:
+    jobs = list(dict.fromkeys(r["job_id"] for r in recs if r.get("job_id")))
+    if not jobs:
+        return ""
+    more = f" +{len(jobs) - 2}" if len(jobs) > 2 else ""
+    return f", job {', '.join(jobs[:2])}{more}"
+
+
+NEW_SOURCE_MSG = ("NEW source: {kinds} via ssh-gate from {src}{host}{key} — "
+                  "{n} operation(s) {span}{jobs}")
+NEW_SOURCE_SELF_MSG = NEW_SOURCE_MSG + ", and it exempted itself from fail2ban"
+UNKNOWN_SOURCE_MSG = ("{kinds} via ssh-gate from {src}{host}, a source this host does "
+                      "not know{key} — {n} operation(s) {span}{jobs}")
+
+
 def new_source_findings(records: list[dict], now: datetime, is_known,
-                        exemptions: list[str] | None = None) -> list[Finding]:
+                        exemptions: list[str] | None = None,
+                        describe=None) -> list[Finding]:
     """MEDIUM per source whose first operation is less than NEW_SOURCE_DAYS
     old and which ``is_known(address)`` does not trust; HIGH when it also set
     the console's fail2ban exemption to itself, which is what a stolen key
@@ -211,10 +311,14 @@ def new_source_findings(records: list[dict], now: datetime, is_known,
             if recent:
                 kinds = list(dict.fromkeys(r.get("kind") or "config.set" for r in recent))
                 keys = sorted({r["key"] for r in recent if r.get("key")})
+                args = {"kinds": ", ".join(kinds), "src": c,
+                        "host": describe(c) if describe else "",
+                        "key": f" (key {', '.join(keys)})" if keys else "",
+                        "n": str(len(recent)), "span": _span(recent), "jobs": _jobs(recent)}
                 out.append(Finding(
                     service="kevward", kind=FindingKind.CONFIG, severity=Severity.MEDIUM,
-                    title=(f"{', '.join(kinds)} via ssh-gate from {c}, a source this host "
-                           "does not know" + (f" (key {', '.join(keys)})" if keys else "")),
+                    title=UNKNOWN_SOURCE_MSG.format(**args),
+                    title_msg=UNKNOWN_SOURCE_MSG, title_args=args,
                     detail=(f"{len(recent)} operation(s) in the last {NOTICE_DAYS} days from "
                             f"{c} (first seen {t0.isoformat(timespec='seconds')}), which is in "
                             "neither fail2ban's ignoreip, kevward's firewall allowlist nor "
@@ -232,11 +336,13 @@ def new_source_findings(records: list[dict], now: datetime, is_known,
         key = f" (key {', '.join(keys)})" if keys else ""
         selfx = _self_exempted(recs, c)
         others = [a for a in (exemptions or []) if a != c and not a.startswith(("127.", "::1"))]
+        msg = NEW_SOURCE_SELF_MSG if selfx else NEW_SOURCE_MSG
+        args = {"kinds": ", ".join(kinds), "src": c, "host": describe(c) if describe else "",
+                "key": key, "n": str(len(recs)), "span": _span(recs), "jobs": _jobs(recs)}
         out.append(Finding(
             service="kevward", kind=FindingKind.CONFIG,
             severity=Severity.HIGH if selfx else Severity.MEDIUM,
-            title=(f"NEW source: {', '.join(kinds)} via ssh-gate from {c}{key}"
-                   + (", and it exempted itself from fail2ban" if selfx else "")),
+            title=msg.format(**args), title_msg=msg, title_args=args,
             detail=(f"First operation from {c} at {t0.isoformat(timespec='seconds')}; "
                     f"{len(recs)} operation(s) since. This address is not in fail2ban's "
                     "ignoreip (apart from the console's own exemption slot), kevward's "
@@ -267,4 +373,11 @@ def host_new_source_findings(cfg, changes_file: Path, now: datetime | None = Non
     def known(addr: str) -> bool:
         return (matches(addr, cfg.ssh_gate.known_sources) or matches(addr, f2b or [])
                 or matches(addr, fw_allow or []))
-    return new_source_findings(records, now, known, exemptions=f2b)
+    cache: dict[str, str] = {}
+
+    def describe(addr: str) -> str:
+        if addr not in cache:
+            cache[addr] = describe_source(addr, asn=bool(getattr(cfg.ssh_gate, "lookup_asn",
+                                                                  False)))
+        return cache[addr]
+    return new_source_findings(records, now, known, exemptions=f2b, describe=describe)

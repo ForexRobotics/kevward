@@ -72,9 +72,18 @@ class Finding:
     packages: list[str] = field(default_factory=list)
     # A web page with the advisories for this finding (e.g. Ubuntu notices).
     url: str | None = None
+    # Optional translatable title (#393): an English template with {fields}
+    # and its values. ``title`` stays the English text; the report renders
+    # t(title_msg, **title_args) when set.
+    title_msg: str | None = None
+    title_args: dict[str, str] = field(default_factory=dict)
     # The Ubuntu Security Notice this update is, and its CVEs (#390).
     advisory: str | None = None
     cves: list[str] = field(default_factory=list)
+    # Of those CVEs (#393): Ubuntu's highest priority, and the CVSS attack
+    # vectors ("network", "adjacent", "local", "physical"), most exposed first.
+    priority: str | None = None
+    attack_vectors: list[str] = field(default_factory=list)
     # apt origin of a pending package update, e.g. "Ubuntu:24.04/noble-security"
     # or "LP-PPA-ondrej-php:22.04/jammy" (#169). None for non-apt findings.
     origin: str | None = None

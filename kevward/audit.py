@@ -1689,6 +1689,72 @@ def idle_rule_processes(rules: list[OutboundRule], hits: dict[str, int],
     return out
 
 
+def socket_states(ss_out: str, proc_glob: str) -> dict[str, int]:
+    """TCP socket states (``ss -tnap``) of processes matching ``proc_glob``,
+    e.g. {"LISTEN": 1, "SYN-SENT": 2} (#393). Pure."""
+    states: dict[str, int] = {}
+    for line in (ss_out or "").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 5:
+            continue
+        names = re.findall(r'\("([^"]+)",pid=\d+', line)
+        if any(fnmatch.fnmatchcase(n, proc_glob) for n in names):
+            states[parts[0]] = states.get(parts[0], 0) + 1
+    return dict(sorted(states.items()))
+
+
+def oldest_uptime(ps_out: str, proc_glob: str) -> int | None:
+    """Seconds the longest-running ``proc_glob`` process has run, from
+    ``comm etimes`` lines (#393). Pure."""
+    best = None
+    for line in (ps_out or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[-1].isdigit() \
+                and fnmatch.fnmatchcase(" ".join(parts[:-1]), proc_glob):
+            best = max(best or 0, int(parts[-1]))
+    return best
+
+
+def _proc_etimes(proc_root: str = "/proc") -> str:
+    """``comm etimes`` lines like ``ps -eo comm=,etimes=``, from /proc."""
+    try:
+        with open(f"{proc_root}/uptime") as fh:
+            up = float(fh.read().split()[0])
+        hz = os.sysconf("SC_CLK_TCK")
+        pids = [d for d in os.listdir(proc_root) if d.isdigit()]
+    except (OSError, ValueError, IndexError):
+        return ""
+    lines = []
+    for pid in pids:
+        try:
+            with open(f"{proc_root}/{pid}/stat") as fh:
+                st = fh.read()
+            comm = st[st.index("(") + 1:st.rindex(")")]
+            start = int(st[st.rindex(")") + 2:].split()[19])
+        except (OSError, ValueError, IndexError):
+            continue
+        lines.append(f"{comm} {max(0, int(up - start / hz))}")
+    return "\n".join(lines)
+
+
+def idle_rule_detail(rules: list[OutboundRule], running: dict[str, bool],
+                     ss_out: str | None = None, ps_out: str | None = None) -> dict:
+    """For each idle rule whose program runs: its TCP socket states and how
+    long it has run (#393, from /proc), so "no connection at scan time" can be told
+    apart from "it only listens" or "it keeps trying". Read-only."""
+    up = {r.text: r for r in rules if running.get(r.text)}
+    if not up:
+        return {}
+    if ss_out is None:
+        r = run(["ss", "-tnap"], timeout=20)
+        ss_out = r.out if r.ok else ""
+    if ps_out is None:
+        ps_out = _proc_etimes()
+    return {text: {"states": socket_states(ss_out, rule.proc),
+                   "uptime_s": oldest_uptime(ps_out, rule.proc)}
+            for text, rule in sorted(up.items())}
+
+
 def missing_process_findings(rules: list[OutboundRule],
                              running: dict[str, bool]) -> list[Finding]:
     """LOW for an allowlisted program that is not running at all (#335):
@@ -1724,10 +1790,15 @@ def audit(allow_forced: list[str] | None = None,
     # A rule with no connection: is its program running at all? (#335)
     running = idle_rule_processes(rules, hits, running_comms()) if rules else {}
     findings += missing_process_findings(rules, running)
+    try:
+        detail = idle_rule_detail(rules, running)
+    except Exception:
+        detail = {}
     findings.sort(key=lambda f: f.severity.rank, reverse=True)
     if notes is not None:
         notes["allowed_outbound_hits"] = hits
         notes["allowed_outbound_running"] = running
+        notes["allowed_outbound_idle_detail"] = detail
         notes["allowed_forced_hits"] = forced_hits
         # multipass / LXD sockets recognised as their own plumbing (#252)
         notes["recognised_sockets"] = recognised
@@ -1754,13 +1825,33 @@ def _tr(msg: str, **kw) -> str:
     return msg.format(**kw) if kw else msg
 
 
-def _idle_rule(rule: str, running: dict[str, bool], t=_tr) -> str:
-    """``tor:9001 — tor is running, no connection at scan time`` (#335)."""
+def _uptime_txt(s) -> str:
+    if not isinstance(s, int):
+        return ""
+    if s >= 86400:
+        return f"{s // 86400} d"
+    if s >= 3600:
+        return f"{s // 3600} h"
+    return f"{max(1, s // 60)} min"
+
+
+def _idle_rule(rule: str, running: dict[str, bool], t=_tr, detail=None) -> str:
+    """``tor:9001 — tor is running, no connection at scan time`` (#335),
+    with how long it has run and its TCP sockets when known (#393)."""
     if rule not in running:
         return rule
     proc = rule.split("@", 1)[0].rpartition(":")[0]
     if running[rule]:
-        return f"{rule} — " + t("{proc} is running, no connection at scan time", proc=proc)
+        txt = f"{rule} — " + t("{proc} is running, no connection at scan time", proc=proc)
+        d = (detail or {}).get(rule) or {}
+        if d:
+            st = d.get("states") or {}
+            socks = (", ".join(f"{k} {v}" for k, v in st.items()) if st
+                     else t("none"))
+            up = _uptime_txt(d.get("uptime_s"))
+            txt += " [" + (t("up {up}; ", up=up) if up else "") + t(
+                "TCP sockets: {socks}", socks=socks) + "]"
+        return txt
     return f"{rule} — " + t("no {proc} process found", proc=proc)
 
 
@@ -1771,8 +1862,16 @@ def idle_since(prev: dict | None, hits: dict[str, int], now: str) -> dict[str, s
     return {r: prev.get(r, now) for r, n in sorted(hits.items()) if not n}
 
 
+def last_seen(prev: dict | None, hits: dict[str, int], now: str) -> dict[str, str]:
+    """Rule → the last report in which it matched a connection (#393). Pure."""
+    prev = prev or {}
+    return {r: (now if n else prev[r]) for r, n in sorted(hits.items())
+            if n or r in prev}
+
+
 def expected_idle_findings(expect: list[str], since: dict[str, str], now: str,
-                           min_hours: float = 20.0) -> list[Finding]:
+                           min_hours: float = 20.0,
+                           seen: dict[str, str] | None = None) -> list[Finding]:
     """LOW for a rule expected every day that has been idle in every report
     for about a day or more (#390). Pure."""
     from datetime import datetime
@@ -1793,9 +1892,12 @@ def expected_idle_findings(expect: list[str], since: dict[str, str], now: str,
         if hours < min_hours:
             continue
         days = max(1, round(hours / 24))
+        last = (seen or {}).get(rule)
         out.append(_f(Severity.LOW,
                       f"expected outbound {rule} not seen for {days} day"
-                      f"{'s' if days != 1 else ''}",
+                      f"{'s' if days != 1 else ''}"
+                      + (f" (last seen {str(last)[:16].replace('T', ' ')} UTC)" if last
+                         else " (not seen since tracking began)"),
                       detail=(f"[audit] expect_outbound_daily lists {rule}, but no report "
                               f"since {since[rule]} saw such a connection. The program "
                               "may be running yet not connecting (blocked, misconfigured, "
@@ -1804,7 +1906,8 @@ def expected_idle_findings(expect: list[str], since: dict[str, str], now: str,
 
 
 def allowed_summary(hits: dict[str, int] | None,
-                    running: dict[str, bool] | None = None, t=_tr) -> str:
+                    running: dict[str, bool] | None = None, t=_tr,
+                    detail: dict | None = None) -> str:
     """``allowed outbound: 2 (tor:9001)``; with rules but no match (#175)
     ``allowed outbound: 0 (rules: tor:9001; no matching connection at scan
     time)``; "" when no rule is configured. With ``running`` (#335), each rule
@@ -1819,13 +1922,13 @@ def allowed_summary(hits: dict[str, int] | None,
     if total == 0:
         if any(k in running for k in idle):
             return "allowed outbound: 0 (" + "; ".join(
-                _idle_rule(k, running, t) for k in idle) + ")"
+                _idle_rule(k, running, t, detail) for k in idle) + ")"
         return ("allowed outbound: 0 (" + t("rules: {rules}; no matching connection at "
                                             "scan time", rules=", ".join(sorted(hits))) + ")")
     matched = {k: v for k, v in hits.items() if v}
     rules = ", ".join(f"{k} ×{v}" if v > 1 and len(matched) > 1 else k
                       for k, v in sorted(matched.items()))
-    tail = ("; " + t("no match: {rules}", rules=", ".join(_idle_rule(k, running, t)
+    tail = ("; " + t("no match: {rules}", rules=", ".join(_idle_rule(k, running, t, detail)
                                                        for k in idle)) if idle else "")
     return f"allowed outbound: {total} ({rules}{tail})"
 
@@ -1860,7 +1963,8 @@ def run_cli(use_json: bool, allow_forced: list[str] | None = None,
     else:
         _print_findings(findings)
         line = allowed_summary(notes.get("allowed_outbound_hits"),
-                               notes.get("allowed_outbound_running"))
+                               notes.get("allowed_outbound_running"),
+                               detail=notes.get("allowed_outbound_idle_detail"))
         if line:
             print(f"  ({line} — [audit] allowed_outbound)")
         for what, n in sorted((notes.get("recognised_sockets") or {}).items()):

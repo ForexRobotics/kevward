@@ -57,7 +57,12 @@ def _ssh_window(lw: dict, t: Translator = _EN, prev: dict | None = None) -> tupl
         change = f"{pct:+d}%" if pct is not None else "—"
         at = _utc_minute((prev or {}).get("generated_at"))
         # which report is the base (#376): not always this morning's
-        vs = " " + (t("(previous report at {at}: {before}, {change})",
+        hours = (prev or {}).get("hours")
+        odd = isinstance(hours, (int, float)) and not 23 <= hours <= 25
+        vs = " " + (t("(report {h} h earlier, at {at}: {before}, {change})",
+                      h=f"{hours:g}", at=at, before=f"{before:,}", change=change)
+                    if at and odd else
+                    t("(previous report at {at}: {before}, {change})",
                       at=at, before=f"{before:,}", change=change) if at else
                     t("(previous report: {before}, {change})", before=f"{before:,}",
                       change=change))
@@ -161,6 +166,17 @@ def _old_packages(f, t: Translator = _EN) -> str:
 _MAX_CVES = 3
 
 
+def _title(f, t: Translator = _EN) -> str:
+    """A finding's title, translated when it carries a template (#393)."""
+    msg = getattr(f, "title_msg", None)
+    if msg:
+        try:
+            return t(msg, **(getattr(f, "title_args", None) or {}))
+        except (KeyError, IndexError, ValueError):
+            pass
+    return f.title
+
+
 def _finding_extra(f, t: Translator = _EN) -> str:
     """Package list for grouped apt findings and a link to the advisories
     (#143); which packages are still old and which already upgraded (#174)."""
@@ -180,6 +196,12 @@ def _finding_extra(f, t: Translator = _EN) -> str:
         if len(cves) > _MAX_CVES:
             label += f" (+{len(cves) - _MAX_CVES})"
         bits.append(f"<a href='{_esc(url)}' rel='noopener'>{_esc(label)}</a>")
+        # how it is reached and how Ubuntu rates it (#393)
+        vec = [t(v) for v in (getattr(f, "attack_vectors", None) or [])]
+        if vec:
+            bits.append(_esc(" / ".join(vec)))
+        if getattr(f, "priority", None):
+            bits.append(_esc(t("Ubuntu priority {p}", p=t(f.priority))))
     elif url and url.startswith("https://"):
         bits.append(f"<a href='{_esc(url)}' rel='noopener'>{t('advisories')}</a>")
     if not bits:
@@ -332,7 +354,8 @@ def _allowed_note(result: RunResult, t: Translator = _EN) -> str:
     """One line for outbound connections silenced by [audit] allowed_outbound."""
     from ..audit import allowed_summary
     hits = getattr(result, "audit_allowed_outbound", None)
-    line = allowed_summary(hits, getattr(result, "audit_allowed_running", None), t)
+    line = allowed_summary(hits, getattr(result, "audit_allowed_running", None), t,
+                           getattr(result, "audit_allowed_idle_detail", None))
     if not line:
         return ""
     msg = ("{line} — matched <code>[audit] allowed_outbound</code>" if sum(hits.values())
@@ -490,7 +513,7 @@ def render(result: RunResult, lang: str | None = None) -> str:
                 # for comparing with the English report (#387)
                 + (f" <span class='muted' style='font-size:11px'>{_esc(kind)}</span>"
                    if t(kind) != kind else "") + "</td>"
-                f"<td>{_esc(f.title)}{_change_badge(f, t)}{_finding_extra(f, t)}</td>"
+                f"<td>{_esc(_title(f, t))}{_change_badge(f, t)}{_finding_extra(f, t)}</td>"
                 f"<td class='cve'>{_esc(f.cve or '')}</td></tr>"
             )
 
@@ -501,7 +524,7 @@ def render(result: RunResult, lang: str | None = None) -> str:
         audit_rows += (
             f"<tr data-severity='{_esc(sev)}' data-kind='audit'>"
             f"<td><span class='pill' style='background:{_SEV_COLOR.get(sev,'#777')}'>"
-            f"{_esc(t(sev))}</span></td><td>{_esc(f.title)}{_change_badge(f, t)}</td>"
+            f"{_esc(t(sev))}</span></td><td>{_esc(_title(f, t))}{_change_badge(f, t)}</td>"
             f"<td class='muted'>{_esc(f.detail)}</td></tr>"
         )
     audit_block = ""

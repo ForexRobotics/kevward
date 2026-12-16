@@ -531,6 +531,7 @@ def _cmd_report(args) -> Path:
                                 cfg.audit.allowed_outbound, notes)
         result.audit_allowed_outbound = notes.get("allowed_outbound_hits") or {}
         result.audit_allowed_running = notes.get("allowed_outbound_running") or {}
+        result.audit_allowed_idle_detail = notes.get("allowed_outbound_idle_detail") or {}
         result.audit_allowed_forced = notes.get("allowed_forced_hits") or {}
         result.audit_recognised = notes.get("recognised_sockets") or {}
         result.audit_rules = audit_rule_counts(cfg)
@@ -542,9 +543,12 @@ def _cmd_report(args) -> Path:
             result.audit_outbound_idle_since = ad.idle_since(
                 _prev.get("audit_outbound_idle_since"), result.audit_allowed_outbound,
                 result.generated_at)
+            result.audit_outbound_last_seen = ad.last_seen(
+                _prev.get("audit_outbound_last_seen"), result.audit_allowed_outbound,
+                result.generated_at)
             result.audit += ad.expected_idle_findings(
                 cfg.audit.expect_outbound_daily, result.audit_outbound_idle_since,
-                result.generated_at)
+                result.generated_at, seen=result.audit_outbound_last_seen)
         except Exception:
             pass  # never break a report
     from .reporting.html import render
@@ -577,7 +581,7 @@ def _cmd_report(args) -> Path:
         from .model import ServiceReport
         from .reporting.data import previous_attack
 
-        prev = previous_attack(out.with_suffix(".json"))
+        prev = previous_attack(out.with_suffix(".json"), result.generated_at)
         if prev and isinstance(result.attackers, dict):
             result.attackers["previous"] = prev
             surge = ssh_surge_findings(result.attackers)

@@ -36,7 +36,8 @@ def test_new_source_medium():
     fs = gs.new_source_findings(HISTORY, NOW, lambda a: a == CONSOLE)
     assert len(fs) == 1 and fs[0].severity == Severity.MEDIUM
     assert fs[0].title == ("NEW source: self.update, report.refresh via ssh-gate from "
-                           f"{HOTEL} (key console-operate)")
+                           f"{HOTEL} (key console-operate) — 2 operation(s) "
+                           "11-25 14:21–14:30 UTC")
     assert "2 operation(s)" in fs[0].detail
 
 
@@ -47,7 +48,7 @@ def test_old_and_known_sources_are_quiet():
     # no longer NEW, but still unknown: its update stays medium (#379)
     assert [f.title for f in fs] == [
         f"self.update via ssh-gate from {HOTEL}, a source this host does not know "
-        "(key console-operate)"]
+        "(key console-operate) — 1 operation(s) 11-25 14:21 UTC"]
     assert fs[0].severity == Severity.MEDIUM and "known_sources" in fs[0].detail
     # a known source used long ago is quiet even when used again now
     again = HISTORY + [rec("2026-11-26T00:00:00+00:00", CONSOLE)]
@@ -57,7 +58,7 @@ def test_old_and_known_sources_are_quiet():
     t = [f.title for f in gs.new_source_findings(again, NOW, lambda a: False)
          if CONSOLE in f.title]
     assert t == [f"self.update, apply.start via ssh-gate from {CONSOLE}, a source this "
-                 "host does not know"]
+                 "host does not know — 3 operation(s) 11-20 01:00–11-26 00:00 UTC"]
     # report rebuilds are not sensitive; nothing older than the notice window
     quiet = [rec("2026-11-25T00:00:00+00:00", "198.51.100.9", "report.refresh"),
              rec("2026-11-10T00:00:00+00:00", "198.51.100.10", "apply.start")]

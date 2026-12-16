@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from kevward import cli
+from kevward import gate_sources as gs
 from kevward.config import Config
 from kevward.engine import RunResult
 from kevward.model import Finding, FindingKind, ServiceReport, Severity
@@ -27,6 +28,11 @@ INDIRECT = [
     "applicable", "fixed", "possible", "unchecked", "n/a (config)", "n/a (release)",
     "YES", "no", "after pending updates", "none", "unknown",
     "only after updates excluded by this host's settings",
+    # attack vectors and Ubuntu priority (#393)
+    "network", "adjacent", "local", "physical", "negligible",
+    "up {up}; ", "TCP sockets: {socks}",
+    # finding title templates (#393)
+    gs.NEW_SOURCE_MSG, gs.NEW_SOURCE_SELF_MSG, gs.UNKNOWN_SOURCE_MSG,
     # translated in audit.allowed_summary with the report's t (#390)
     "{proc} is running, no connection at scan time", "no {proc} process found",
     "rules: {rules}; no matching connection at scan time", "no match: {rules}",
