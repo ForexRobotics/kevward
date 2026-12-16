@@ -17,6 +17,8 @@ do not know.
 | `severity` | enum | `critical`, `high`, `medium`, `low`, `info` |
 | `title`, `detail` | string | human-readable; wording may change |
 | `current_version`, `fixed_version`, `cve`, `ref`, `url`, `origin` | string or null | |
+| `priority`, `attack_vectors` | Ubuntu's highest priority over the notice's CVEs, and their CVSS attack vectors (`network`, `adjacent`, `local`, `physical`) (#393) | yes / no |
+| `title_msg`, `title_args` | the English template of `title` and its values, for translation (#393) | yes / no |
 | `advisory`, `cves` | string or null (e.g. `USN-9796-1`), list of CVE ids: the Ubuntu Security Notice a security update is (#390); `url` then opens that notice | yes / no |
 | `reboot_required` | bool | |
 | `packages` | list of string | |
@@ -57,6 +59,8 @@ Other keys of a finding (apt details) may be present.
 | `audit_allowed_outbound`, `audit_allowed_forced` | object rule → count | no |
 | `audit_allowed_running` | object rule → bool (#335): for `allowed_outbound` rules that matched no connection, whether a process of that name is running; rules for any process (`*`) are left out | no |
 | `audit_outbound_idle_since` | object rule → ISO time (#390): first report of each `allowed_outbound` rule's current run at 0 connections | no |
+| `audit_outbound_last_seen` | object rule → ISO time of the last report that saw a connection for it (#393) | no |
+| `audit_allowed_idle_detail` | object idle rule whose program runs → {`states` (TCP state → count), `uptime_s`} (#393) | no |
 | `audit_recognised` | object product → sockets recognised as multipass / LXD plumbing | no |
 | `audit_rules` | object | no |
 | `apt_refresh` | object (`state`, `seconds`, `error`, `lists_updated_at`) | no |
@@ -71,6 +75,7 @@ RunResult above, plus:
 | `summary` | object: `counts`, `act_now`, `apt_rows_deduplicated`, `audit_indicators`, `kev`, `attack`, `changes` | no |
 | `summary.changes` | {`previous_generated_at`, `previous_kevward_version`, `new_check`, `new`, `escalated`, `resolved`} (#325) | yes (no usable previous report) |
 | `last_apply` | {`job_id`, `finished`, `state`, `installed_count`} | yes |
+| `summary.attack.previous` | the base of the day-over-day comparison: {`generated_at`, `ssh_failed_24h`, `ssh_failed_total`, `fail2ban_bans_total`, `hours`}; a report less than 20 h old (rebuilt after an apply) is skipped for the base it carried (#393) | yes |
 | `apply_refused` | {`time`, `source` (`cli` / `systemd` / `job`), `reason`}: an apply refused under truthgate's lockdown mode | yes |
 
 ## `last-run.json`

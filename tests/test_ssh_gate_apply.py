@@ -426,7 +426,7 @@ def test_findings_for_apply_records():
     f = engine.gate_change_findings(recs)
     assert [x.title for x in f] == [
         "apply job J2 started via ssh-gate at t2 from c",
-        "packages applied via ssh-gate (job J1) at t3 from c",
+        "packages applied via ssh-gate (job J1) at t3 from c: a",
     ]
     assert f[1].detail.startswith("Installed: a.")
 

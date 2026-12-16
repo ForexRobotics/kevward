@@ -486,6 +486,45 @@ class AptServicePlugin(ServicePlugin):
         findings.extend(change_findings(self.name, mine))
         return findings
 
+    def _retry_without(self, pkgs, missing, findings, reboot) -> list[ActionResult]:
+        """One retry after ``apt-get update`` without the packages whose
+        archives the mirror lacks (#393)."""
+        source_of = {p: src for src, items in installed_by_source().items()
+                     for p, _v in items}
+        rest, held = split_missing(pkgs, missing, source_of)
+        srcs = ", ".join(sorted(missing))
+        note = (f"not on the mirror yet (HTTP 404 for {srcs}); held back, nothing of "
+                "it was installed — run the apply again later")
+        out: list[ActionResult] = []
+        if rest:
+            refresh_lists()
+            args = ["apt-get", "install", "-y", "--only-upgrade",
+                    "-o", "Dpkg::Options::=--force-confdef",
+                    "-o", "Dpkg::Options::=--force-confold", *rest]
+            print(f"[{self.name}] {srcs}: archives missing on the mirror (404); "
+                  f"retrying the other {len(rest)} package(s)", flush=True)
+            res = run_stream(args, timeout=SETTINGS.install_timeout_s or None,
+                             env={"DEBIAN_FRONTEND": "noninteractive"},
+                             prefix=f"  [{self.name}] ")
+            rdesc = "install: " + ", ".join(rest)
+            if res.ok:
+                out.append(ActionResult(self.name, rdesc, changed=True, ok=True,
+                                        output=res.out[-2000:],
+                                        reboot_required=any(
+                                            f.reboot_required for f in findings
+                                            if set(f.refs) & set(rest))))
+            else:
+                audit = run(["dpkg", "--audit"], timeout=60)
+                summary = failure_summary(res.rc, SETTINGS.install_timeout_s, audit.out,
+                                          kernel=any(_KERNEL_META.match(p) for p in rest))
+                out.append(ActionResult(self.name, rdesc, changed=False, ok=False,
+                                        output=summary + "\n" + (res.err or res.out)[-2000:],
+                                        reboot_required=reboot))
+        if held:
+            out.append(ActionResult(self.name, "install: " + ", ".join(held),
+                                    changed=False, ok=False, output=note))
+        return out
+
     def apply(self, findings: list[Finding], dry_run: bool) -> list[ActionResult]:
         pkgs = sorted({p for f in findings for p in f.refs})
         if not pkgs:
@@ -520,11 +559,42 @@ class AptServicePlugin(ServicePlugin):
             return [ActionResult(self.name, desc, changed=True, ok=True,
                                  output=res.out[-2000:], reboot_required=reboot)]
         audit = run(["dpkg", "--audit"], timeout=60)
+        # #393: archives the mirror does not have yet (404 while Ubuntu is
+        # publishing). Nothing was installed (apt fetches first), so refresh
+        # the lists once and install the rest; report the missing ones.
+        missing = missing_archives((res.out or "") + "\n" + (res.err or ""))
+        if missing and not audit.out.strip() and res.rc != 124:
+            return self._retry_without(pkgs, missing, findings, reboot)
         summary = failure_summary(res.rc, SETTINGS.install_timeout_s, audit.out,
                                   kernel=any(_KERNEL_META.match(p) for p in pkgs))
         return [ActionResult(self.name, desc, changed=False, ok=False,
                              output=summary + "\n" + (res.err or res.out)[-2000:],
                              reboot_required=reboot)]
+
+
+_FETCH_404 = re.compile(r"Failed to fetch \S*/pool/[^/\s]+/[^/\s]+/([^/\s]+)/"
+                        r"([^/_\s]+)_[^_\s]+_[^_\s]+\.deb\s+404")
+
+
+def missing_archives(output: str) -> dict[str, set[str]]:
+    """Source package → binary packages whose .deb the mirror answered 404
+    for, from apt-get's "E: Failed to fetch …/pool/main/p/<src>/<pkg>_…deb
+    404" lines (#393). Pure."""
+    out: dict[str, set[str]] = {}
+    for m in _FETCH_404.finditer(output or ""):
+        out.setdefault(m.group(1), set()).add(m.group(2))
+    return out
+
+
+def split_missing(pkgs: list[str], missing: dict[str, set[str]],
+                  source_of: dict[str, str]) -> tuple[list[str], list[str]]:
+    """(packages to retry, packages held back): every package built from a
+    source with a missing archive is held back, so one source's binaries are
+    never upgraded halfway. Pure."""
+    bad_src = set(missing)
+    bad_bin = {b for bs in missing.values() for b in bs}
+    held = [p for p in pkgs if p in bad_bin or source_of.get(p) in bad_src]
+    return [p for p in pkgs if p not in held], held
 
 
 def failure_summary(rc: int, timeout_s: int, dpkg_audit: str, kernel: bool) -> str:

@@ -36,6 +36,9 @@ class RunResult:
     audit_allowed_outbound: dict[str, int] = field(default_factory=dict)
     # allowed_outbound rule → first report of its current idle run (#390)
     audit_outbound_idle_since: dict[str, str] = field(default_factory=dict)
+    # rule → last report that saw a connection (#393); idle rule → sockets/uptime
+    audit_outbound_last_seen: dict[str, str] = field(default_factory=dict)
+    audit_allowed_idle_detail: dict = field(default_factory=dict)
     # rule with no connection -> is its program running (#335)
     audit_allowed_running: dict[str, bool] = field(default_factory=dict)
     audit_allowed_forced: dict[str, int] = field(default_factory=dict)
@@ -132,6 +135,8 @@ class RunResult:
             "audit": None if self.audit is None else [f.to_dict() for f in self.audit],
             "audit_allowed_outbound": self.audit_allowed_outbound,
             "audit_outbound_idle_since": self.audit_outbound_idle_since,
+            "audit_outbound_last_seen": self.audit_outbound_last_seen,
+            "audit_allowed_idle_detail": self.audit_allowed_idle_detail,
             "audit_allowed_running": self.audit_allowed_running,
             "audit_allowed_forced": self.audit_allowed_forced,
             "audit_recognised": self.audit_recognised,
@@ -353,6 +358,18 @@ _TAIL = ("Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl); if you did
          "request this, revoke the console's operate key.")
 
 
+_PKG_SHOWN = 4
+
+
+def _pkg_list(pkgs, versions=None) -> str:
+    """``rsync 3.2.8-0ubuntu0.24.04.2, vim 2:9.1… (+12 more)``. Pure."""
+    versions = versions if isinstance(versions, dict) else {}
+    shown = [f"{p} {versions[p]}" if versions.get(p) else str(p)
+             for p in list(pkgs)[:_PKG_SHOWN]]
+    more = len(pkgs) - _PKG_SHOWN
+    return ", ".join(shown) + (f" (+{more} more)" if more > 0 else "")
+
+
 def _gate_change(rec: dict, finished: set) -> Finding | None:
     """One change-log record as a finding (None: not shown)."""
     kind = rec.get("kind")
@@ -402,10 +419,12 @@ def _gate_change(rec: dict, finished: set) -> Finding | None:
             title = f"apply job {rec.get('job_id')} started via ssh-gate {who}"
             pk = rec.get("packages") or []
         else:
+            pk = res.get("installed") or []
             title = (f"packages applied via ssh-gate (job {rec.get('job_id')}) {who}"
                      if rec.get("state") == "succeeded" else
                      f"apply via ssh-gate failed (job {rec.get('job_id')}) {who}")
-            pk = res.get("installed") or []
+            if pk:   # what went in, in the line itself (#393)
+                title += ": " + _pkg_list(pk, res.get("versions"))
         detail = (f"Installed: {', '.join(pk)}. " if pk and kind == "apply.finish" else
                   f"Plan: {', '.join(pk) or 'nothing'}. " if kind == "apply.start" else "")
         if rec.get("error"):

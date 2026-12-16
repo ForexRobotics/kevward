@@ -589,6 +589,12 @@ def run_job(cfg: Config, *, expect: str | None, job_id: str | None,
     needs = bool((reboot_pending or _rp)()) or result.reboot_required
     res: dict = {"installed": sorted(set(installed)), "failed": failed,
                  "reboot_required": needs, "reboot": None}
+    # the version each installed package went to, from the reviewed plan (#393)
+    to = {it.get("package"): it.get("to") for it in plan.get("items") or []
+          if it.get("package") and it.get("to")}
+    vers = {p: to[p] for p in res["installed"] if p in to}
+    if vers:
+        res["versions"] = vers
     if window_info:
         res["window"] = window_info
     if reboot_at and needs:

@@ -196,6 +196,10 @@ class SshGateConfig:
     # Addresses / CIDRs the console may operate from without a "NEW source"
     # finding (#283), besides fail2ban's ignoreip and the firewall allowlist.
     known_sources: list[str] = field(default_factory=list)
+    # "NEW source" findings name the address's network via Team Cymru's
+    # whois (TCP 43, #393). Off by default: it sends the address to a third
+    # party. The PTR (the host's own resolver) is always shown.
+    lookup_asn: bool = False
 
     def __post_init__(self) -> None:
         import re
