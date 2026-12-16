@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.33.0
 
 - ssh-gate (#393): a NEW / unknown source line names the address's reverse
   DNS name, the number of operations, the first–last time (UTC) and the apply
