@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.34.0
 
 - apt (#396): packages whose installed version comes from a retired
   repository — its Release Label/Origin says deprecated, obsolete, frozen or
