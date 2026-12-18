@@ -230,10 +230,19 @@ def ssh_surge_findings(attackers: dict) -> list[Finding]:
         return []
     if cur - before < SSH_SURGE_MIN or cur < SSH_SURGE_FACTOR * max(before, 1):
         return []
+    # #396: a quiet previous day is not a surge. With a 7-day count, the 24 h
+    # number must also be well above the daily average of that week.
+    avg = None
+    n7 = lw.get("ssh_attempts_7d")
+    if isinstance(n7, int) and n7 >= cur:
+        avg = round(n7 / 7)
+        if cur - avg < SSH_SURGE_MIN or cur < SSH_SURGE_FACTOR * max(avg, 1):
+            return []
     pct = f"+{round(100 * (cur - before) / before)}%" if before else "from 0"
+    week = f"; 7-day average: {avg:,}/day" if avg is not None else ""
     return [Finding(service="sshd", kind=FindingKind.CONFIG, severity=Severity.INFO,
                     title=f"sshd failed logins rose to {cur} in the last 24 h "
-                          f"(previous report: {before}, {pct})",
+                          f"(previous report: {before}, {pct}{week})",
                     detail=f"Previous report: {prev.get('generated_at') or '?'}. Usually a "
                            "scanner wave; check the top sources below and that fail2ban "
                            "is banning them.")]

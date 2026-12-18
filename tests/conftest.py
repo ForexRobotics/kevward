@@ -3,7 +3,7 @@
 
 import pytest
 
-from kevward import engine, firewall, firewall_watch
+from kevward import deprecated_repos, engine, firewall, firewall_watch
 from kevward.integrations import notices, pqc, upstream
 from kevward.plugins import _apt
 
@@ -36,5 +36,7 @@ def _no_host_state(request, monkeypatch):
         monkeypatch.setattr(pqc, "for_report", lambda cfg, **k: None)
         # nor look up Ubuntu's notices for this machine's updates (#390)
         monkeypatch.setattr(notices, "enrich", lambda services, codename=None: None)
+        # nor this machine's apt lists for retired repositories (#396)
+        monkeypatch.setattr(deprecated_repos, "host_findings", lambda *a, **k: [])
         # nor fetch nodejs.org / php.net release lists (#153, #398)
         monkeypatch.setattr(upstream, "_get_json", lambda url, name, timeout=10: [])
