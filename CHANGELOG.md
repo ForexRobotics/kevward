@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- php (#398): for Surý builds (`+deb.sury.org`), a newer security release
+  on the same X.Y line at php.net is reported as MEDIUM "PHP 8.3.37 behind
+  upstream security release 8.3.38" when apt offers no newer build, with the
+  host's conditions (mod_php loaded or not, OPcache JIT on/off). Ubuntu's own
+  builds are not compared (fixes are backported).
+- nodejs (#153): a newer security release on the installed major line at
+  nodejs.org is reported as MEDIUM "Node.js v22.23.4: security release
+  v22.23.5 available", with where node was installed from; skipped when apt
+  already offers the update. When a release list is unavailable the check
+  says "not checked" (INFO) instead of passing. Lists cached 12 h.
+
 ## 0.33.0
 
 - ssh-gate (#393): a NEW / unknown source line names the address's reverse

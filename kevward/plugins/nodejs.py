@@ -73,9 +73,22 @@ class NodejsPlugin(ServicePlugin):
     def check(self) -> list[Finding]:
         findings: list[Finding] = []
         findings.extend(self._runtime_check())
+        findings.extend(self._upstream_check())
         for proj in _find_node_projects(self.roots):
             findings.extend(self._npm_audit(proj))
         return findings
+
+    def _upstream_check(self) -> list[Finding]:
+        """A newer security release on the installed major line (#153)."""
+        from ..integrations import upstream
+
+        v = self.version() or ""
+        if not upstream.vtuple(v):
+            return []
+        origin, apt_newer = node_origin()
+        if apt_newer:
+            return []   # the apt layer already offers the update (#143 rule)
+        return node_upstream_findings(self.name, v, upstream.node_releases(), origin)
 
     def _runtime_check(self) -> list[Finding]:
         v = self.version() or ""
@@ -147,3 +160,56 @@ def npm_audit_findings(proj: Path, text: str) -> list[Finding]:
             )
         )
     return out
+
+
+def node_origin() -> tuple[str, bool]:
+    """Where ``node`` comes from (apt package / nvm / tarball path) and whether
+    apt has a newer candidate for that package. Read-only."""
+    import shutil
+
+    path = shutil.which("node")
+    if not path:
+        return "", False
+    real = os.path.realpath(path)
+    if "/.nvm/" in real:
+        return f"nvm ({real})", False
+    r = run(["dpkg", "-S", real], timeout=15)
+    if not r.ok or ":" not in r.out:
+        return f"not an apt package ({real})", False
+    pkg = r.out.split(":", 1)[0].strip()
+    pol = run(["apt-cache", "policy", pkg], timeout=30)
+    inst = re.search(r"Installed:\s*(\S+)", pol.out or "")
+    cand = re.search(r"Candidate:\s*(\S+)", pol.out or "")
+    newer = bool(inst and cand and cand.group(1) not in (inst.group(1), "(none)"))
+    src = "NodeSource" if "nodesource" in (inst.group(1) if inst else "") else "apt"
+    return f"{src} package {pkg}", newer
+
+
+def node_upstream_findings(service: str, installed: str, releases: list[dict] | None,
+                           origin: str = "") -> list[Finding]:
+    """MEDIUM when a security release newer than ``installed`` is out on its
+    major line; INFO "not checked" when the release list is unavailable (#153).
+    Pure."""
+    from ..integrations import upstream
+
+    where = f" Installed from: {origin}." if origin else ""
+    if releases is None:
+        return [Finding(service=service, kind=FindingKind.CONFIG, severity=Severity.INFO,
+                        title=f"Node.js {installed}: upstream security releases not checked "
+                              "(nodejs.org/dist/index.json unavailable)",
+                        detail="Without the release list kevward cannot tell whether a "
+                               "security fix is out for this line." + where,
+                        current_version=installed)]
+    b = upstream.behind(installed, releases)
+    if not b or not b["security"]:
+        return []
+    fix = b["security"]
+    latest = f" (latest on the line: v{b['latest']})" if b["latest"] != fix else ""
+    return [Finding(service=service, kind=FindingKind.SECURITY_UPDATE,
+                    severity=Severity.MEDIUM,
+                    title=f"Node.js {installed}: security release v{fix} available{latest}",
+                    detail=("nodejs.org lists a security release on this major line that is "
+                            "newer than the installed runtime. Update the same way it was "
+                            "installed, then restart the Node.js services." + where),
+                    current_version=installed.lstrip("v"), fixed_version=b["latest"],
+                    url=f"https://nodejs.org/en/blog/release/v{fix}")]
