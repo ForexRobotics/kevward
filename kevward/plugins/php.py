@@ -130,7 +130,27 @@ class PhpPlugin(AptServicePlugin):
                                         else f"php{v}-cli") for v in need_origin}
         autorm = ws.autoremovable() if referenced else None
         findings.extend(php_findings(self.name, cli, running, referenced, autorm, origins))
+        try:   # Surý builds vs php.net's security releases (#398)
+            findings.extend(self._upstream_check(cli, running or [], apache_text))
+        except Exception:
+            pass
         return findings
+
+    def _upstream_check(self, cli, running, apache_text) -> list[Finding]:
+        from ..integrations import upstream
+
+        out: list[Finding] = []
+        for v in sorted(set(running) | ({cli} if cli else set()), key=_vkey):
+            pkg = f"php{v}-fpm" if v in running else f"php{v}-cli"
+            inst, cand = _apt_versions(pkg)
+            if not inst or "deb.sury.org" not in inst:
+                continue   # Ubuntu's builds take fixes as backports: no upstream compare
+            if cand and cand != inst:
+                continue   # apt already offers a newer build (apt layer reports it)
+            cond = php_conditions(v, apache_text, jit_state(v))
+            out.extend(php_upstream_findings(self.name, v, inst, upstream.php_releases(v),
+                                             pkg, cond))
+        return out
 
     @staticmethod
     def _php_minor() -> str | None:
@@ -139,3 +159,112 @@ class PhpPlugin(AptServicePlugin):
             return None
         m = re.search(r"PHP (\d+\.\d+)", res.out)
         return m.group(1) if m else None
+
+
+def _apt_versions(pkg: str) -> tuple[str | None, str | None]:
+    """(installed, candidate) from ``apt-cache policy``. Read-only."""
+    r = run(["apt-cache", "policy", pkg], timeout=30)
+    if not r.ok:
+        return None, None
+    inst = re.search(r"Installed:\s*(\S+)", r.out)
+    cand = re.search(r"Candidate:\s*(\S+)", r.out)
+    i = inst.group(1) if inst and inst.group(1) != "(none)" else None
+    c = cand.group(1) if cand and cand.group(1) != "(none)" else None
+    return i, c
+
+
+def parse_jit(ini_texts: list[str]) -> str | None:
+    """"on" / "off" for the OPcache JIT over these ini files (later wins),
+    None when nothing sets it. JIT runs only with opcache on, a non-zero
+    jit_buffer_size and opcache.jit not off/disable/0. Pure."""
+    vals: dict[str, str] = {}
+    for text in ini_texts:
+        for line in (text or "").splitlines():
+            m = re.match(r"\s*(opcache\.(?:enable|jit|jit_buffer_size))\s*=\s*\"?([^\";]*)",
+                         line)
+            if m:
+                vals[m.group(1)] = m.group(2).strip().lower()
+    if "opcache.jit_buffer_size" not in vals and "opcache.jit" not in vals:
+        return None
+    buf = vals.get("opcache.jit_buffer_size", "0")
+    if vals.get("opcache.enable", "1") in ("0", "off", "false") \
+            or re.fullmatch(r"0+[kmg]?", buf) \
+            or vals.get("opcache.jit", "tracing") in ("0", "off", "disable", "false"):
+        return "off"
+    return "on"
+
+
+def jit_state(v: str, root: str = "/etc/php") -> str | None:
+    """JIT of the FPM (else CLI) SAPI of PHP ``v`` from its ini files."""
+    import glob
+    import os
+
+    for sapi in ("fpm", "cli"):
+        base = os.path.join(root, v, sapi)
+        files = [os.path.join(base, "php.ini")] + sorted(
+            glob.glob(os.path.join(base, "conf.d", "*.ini")))
+        texts = []
+        for f in files:
+            try:
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    texts.append(fh.read())
+            except OSError:
+                continue
+        if texts:
+            return parse_jit(texts)
+    return None
+
+
+def php_conditions(v: str, apache_text: str | None, jit: str | None) -> str:
+    """"mod_php: not loaded; OPcache JIT: off" — the settings advisories often
+    hinge on, like SSHole's n/a (config). Pure."""
+    bits = []
+    if apache_text is not None:
+        mod = re.search(rf"php{re.escape(v)}_module|libphp{re.escape(v)}", apache_text)
+        bits.append(f"mod_php: {'loaded' if mod else 'not loaded'}")
+    if jit:
+        bits.append(f"OPcache JIT: {jit}")
+    return "; ".join(bits)
+
+
+def php_upstream_findings(service: str, line: str, installed: str,
+                          releases: list[dict] | None, pkg: str = "",
+                          conditions: str = "") -> list[Finding]:
+    """For a Surý build: MEDIUM when php.net has a newer security release on
+    the same X.Y line, LOW when it has a newer release whose security status
+    the data does not give, INFO when the list is unavailable (#398). Pure."""
+    from ..integrations import upstream
+
+    t = upstream.vtuple(installed)
+    if not t:
+        return []
+    up = ".".join(map(str, t))
+    cond = f" Conditions on this host: {conditions}." if conditions else ""
+    if releases is None:
+        return [Finding(service=service, kind=FindingKind.CONFIG, severity=Severity.INFO,
+                        title=f"PHP {up} ({pkg or line}): upstream security releases not "
+                              "checked (php.net unavailable)",
+                        detail="Without php.net's release list kevward cannot tell whether "
+                               "a security release is out for this line." + cond,
+                        current_version=installed)]
+    b = upstream.behind(up, releases, same_minor=True)
+    if not b:
+        return []
+    url = f"https://www.php.net/ChangeLog-{t[0]}.php#{b['security'] or b['latest']}"
+    detail = (f"{pkg or 'PHP'} {installed} is a Surý build; php.net has released "
+              f"{b['security'] or b['latest']} on the {line} line and no newer build is "
+              "offered by apt yet. Update once packages.sury.org has it (the old "
+              "ondrej/php PPA no longer receives builds)." + cond)
+    if b["security"]:
+        return [Finding(service=service, kind=FindingKind.SECURITY_UPDATE,
+                        severity=Severity.MEDIUM,
+                        title=f"PHP {up} behind upstream security release {b['security']}",
+                        detail=detail, current_version=installed, fixed_version=b["latest"],
+                        url=url, packages=[pkg] if pkg else [])]
+    if b["security_known"]:
+        return []   # newer, but not a security release
+    return [Finding(service=service, kind=FindingKind.CONFIG, severity=Severity.LOW,
+                    title=f"PHP {up} behind upstream release {b['latest']} "
+                          "(security status not given)",
+                    detail=detail, current_version=installed, fixed_version=b["latest"],
+                    url=url, packages=[pkg] if pkg else [])]
