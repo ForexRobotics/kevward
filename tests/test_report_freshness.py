@@ -129,11 +129,22 @@ def _att(n24, prev24=None):
 
 def test_surge_finding():
     assert engine.ssh_surge_findings(_att(110, 36))[0].title == \
-        "sshd failed logins rose to 110 in the last 24 h (previous report: 36, +206%)"
+        ("sshd failed logins rose to 110 in the last 24 h (previous report: 36, +206%; "
+         "7-day average: 43/day)")
     assert engine.ssh_surge_findings(_att(60, 36)) == []     # < 2x
     assert engine.ssh_surge_findings(_att(70, 30)) == []     # +40 < 50
-    assert engine.ssh_surge_findings(_att(80, 0))[0].title.endswith("(previous report: 0, from 0)")
+    zero = _att(80, 0)
+    zero["logwatch"]["ssh_attempts_7d"] = 80
+    assert engine.ssh_surge_findings(zero)[0].title.endswith(
+        "(previous report: 0, from 0; 7-day average: 11/day)")
     assert engine.ssh_surge_findings(_att(80)) == []
+    # #396: above yesterday but below the week's average → no surge (www2, 12-18)
+    week = _att(259, 43)
+    week["logwatch"]["ssh_attempts_7d"] = 2993
+    assert engine.ssh_surge_findings(week) == []
+    # no 7-day count: the previous report alone decides
+    del week["logwatch"]["ssh_attempts_7d"]
+    assert engine.ssh_surge_findings(week)[0].title.endswith("(previous report: 43, +502%)")
 
 
 def test_html_and_summary_show_previous():
