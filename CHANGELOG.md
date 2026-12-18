@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- apt (#396): packages whose installed version comes from a retired
+  repository — its Release Label/Origin says deprecated, obsolete, frozen or
+  "Use … instead", like the frozen ondrej/php PPA — are reported as MEDIUM
+  "N package(s) come from a deprecated repository; no more security updates",
+  naming the PHP-FPM in use when it is one of them and the replacement URL
+  when the Label gives one. From apt's own list files; no network.
+- Report (#396): "sshd failed logins rose to …" needs the 24 h count to be
+  well above the 7-day daily average too, and shows that average.
+
 ## 0.33.0
 
 - ssh-gate (#393): a NEW / unknown source line names the address's reverse

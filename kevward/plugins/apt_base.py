@@ -47,6 +47,10 @@ class AptPlugin(AptServicePlugin):
         vms = stale_vm_finding(self.name, scan_vms())
         if vms:
             findings.append(vms)
+        # packages from a retired repository (e.g. the frozen ondrej/php PPA, #396)
+        from ..deprecated_repos import host_findings as _retired
+
+        findings.extend(_retired(self.name))
         return findings
 
 
