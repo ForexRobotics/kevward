@@ -31,6 +31,7 @@ import re
 from pathlib import Path
 
 NEW_CHECK, NEW, ESCALATED = "new_check", "new", "escalated"
+_REKEY_MIN = 16   # characters of common title prefix for a re-keyed match
 _PKG_KINDS = ("security_update", "minor_upgrade")
 _RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 _DIGITS = re.compile(r"\d+")
@@ -47,6 +48,9 @@ def _get(f, key: str, default=None):
 def finding_key(f) -> tuple:
     """Identity of a finding (a Finding or its dict). Pure."""
     service, kind = _get(f, "service") or "", _val(_get(f, "kind") or "")
+    ident = _get(f, "ident")
+    if ident:          # #404: a stable identity beats the wording of the title
+        return ("id", service, kind, str(ident))
     if kind in _PKG_KINDS:
         pkgs = _get(f, "packages") or []
         ref = _get(f, "ref")
@@ -86,6 +90,21 @@ def _escalated(prev: dict, f) -> bool:
         _val(prev.get("severity") or ""), 0)
 
 
+def _norm_title(f) -> str:
+    return _DIGITS.sub("#", (_get(f, "title") or "").strip().lower())
+
+
+def _rekeyed(prev_f, cur) -> bool:
+    """After an upgrade: the same finding with a reworded identity — same
+    service and kind, and one title is the other plus more text (#404). Pure."""
+    if (_get(prev_f, "service") or "") != (_get(cur, "service") or "") \
+            or _val(_get(prev_f, "kind") or "") != _val(_get(cur, "kind") or ""):
+        return False
+    a, b = _norm_title(prev_f), _norm_title(cur)
+    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
+    return len(short) >= _REKEY_MIN and long_.startswith(short)
+
+
 def diff_findings(prev: dict | None, current: list, *, plugins: set[str],
                   version: str, audit_ran_before: bool | None = None,
                   audit_now: bool = True) -> dict | None:
@@ -108,8 +127,26 @@ def diff_findings(prev: dict | None, current: list, *, plugins: set[str],
         before.setdefault(finding_key(pf), pf)
     counts = {NEW_CHECK: 0, NEW: 0, ESCALATED: 0}
     seen = set()
-    for f in current:
+    # #404: after an upgrade, a finding whose identity changed (title reworded,
+    # or a stable ident added) pairs with the unmatched previous one.
+    rekey: dict[int, tuple] = {}
+    if prev_version != version:
+        cur_keys = {finding_key(f) for f in current}
+        orphans = [(k, pf) for k, pf in before.items() if k not in cur_keys]
+        for i, f in enumerate(current):
+            if finding_key(f) in before:
+                continue
+            for j, (k, pf) in enumerate(orphans):
+                if _rekeyed(pf, f):
+                    rekey[i] = k
+                    del orphans[j]
+                    break
+    rekeyed = 0
+    for i, f in enumerate(current):
         key = finding_key(f)
+        if i in rekey:
+            key = rekey[i]
+            rekeyed += 1
         seen.add(key)
         service = _get(f, "service") or ""
         label = None
@@ -131,7 +168,7 @@ def diff_findings(prev: dict | None, current: list, *, plugins: set[str],
     resolved = sum(1 for k in before if k not in seen)
     return {"previous_generated_at": prev.get("generated_at"),
             "previous_kevward_version": prev_version or None,
-            **counts, "resolved": resolved}
+            **counts, "resolved": resolved, "rekeyed": rekeyed}
 
 
 def apply_changes(result, prev_path: Path) -> dict | None:

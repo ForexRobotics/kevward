@@ -18,6 +18,7 @@ do not know.
 | `title`, `detail` | string | human-readable; wording may change |
 | `current_version`, `fixed_version`, `cve`, `ref`, `url`, `origin` | string or null | |
 | `priority`, `attack_vectors` | Ubuntu's highest priority over the notice's CVEs, and their CVSS attack vectors (`network`, `adjacent`, `local`, `physical`) (#393) | yes / no |
+| `ident` | stable identity used by `summary.changes` instead of the title (#404), e.g. `gate:apply.finish:<job>` | yes / no |
 | `title_msg`, `title_args` | the English template of `title` and its values, for translation (#393) | yes / no |
 | `advisory`, `cves` | string or null (e.g. `USN-9796-1`), list of CVE ids: the Ubuntu Security Notice a security update is (#390); `url` then opens that notice | yes / no |
 | `reboot_required` | bool | |
@@ -73,7 +74,7 @@ RunResult above, plus:
 | key | type | null? |
 |---|---|---|
 | `summary` | object: `counts`, `act_now`, `apt_rows_deduplicated`, `audit_indicators`, `kev`, `attack`, `changes` | no |
-| `summary.changes` | {`previous_generated_at`, `previous_kevward_version`, `new_check`, `new`, `escalated`, `resolved`} (#325) | yes (no usable previous report) |
+| `summary.changes` | {`previous_generated_at`, `previous_kevward_version`, `new_check`, `new`, `escalated`, `resolved`, `rekeyed` (#404)} (#325) | yes (no usable previous report) |
 | `last_apply` | {`job_id`, `finished`, `state`, `installed_count`} | yes |
 | `summary.attack.previous` | the base of the day-over-day comparison: {`generated_at`, `ssh_failed_24h`, `ssh_failed_total`, `fail2ban_bans_total`, `hours`}; a report less than 20 h old (rebuilt after an apply) is skipped for the base it carried (#393) | yes |
 | `apply_refused` | {`time`, `source` (`cli` / `systemd` / `job`), `reason`}: an apply refused under truthgate's lockdown mode | yes |

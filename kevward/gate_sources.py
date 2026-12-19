@@ -318,6 +318,7 @@ def new_source_findings(records: list[dict], now: datetime, is_known,
                 out.append(Finding(
                     service="kevward", kind=FindingKind.CONFIG, severity=Severity.MEDIUM,
                     title=UNKNOWN_SOURCE_MSG.format(**args),
+                    ident=f"gate-source:unknown:{c}",
                     title_msg=UNKNOWN_SOURCE_MSG, title_args=args,
                     detail=(f"{len(recent)} operation(s) in the last {NOTICE_DAYS} days from "
                             f"{c} (first seen {t0.isoformat(timespec='seconds')}), which is in "
@@ -343,6 +344,7 @@ def new_source_findings(records: list[dict], now: datetime, is_known,
             service="kevward", kind=FindingKind.CONFIG,
             severity=Severity.HIGH if selfx else Severity.MEDIUM,
             title=msg.format(**args), title_msg=msg, title_args=args,
+            ident=f"gate-source:new:{c}",
             detail=(f"First operation from {c} at {t0.isoformat(timespec='seconds')}; "
                     f"{len(recs)} operation(s) since. This address is not in fail2ban's "
                     "ignoreip (apart from the console's own exemption slot), kevward's "

@@ -290,6 +290,7 @@ JA: dict[str, str] = {
     "negligible": "ごく低",
     "up {up}; ": "稼働 {up}、",
     "TCP sockets: {socks}": "TCP ソケット: {socks}",
+    "{n} re-keyed after upgrade {old} → {new}": "{n} 件は更新 {old} → {new} で識別子が変わっただけ",
 }
 
 # German (requested with the console's L10N). Machine-assisted; native
@@ -638,6 +639,7 @@ DE: dict[str, str] = {
     "negligible": "vernachlässigbar",
     "up {up}; ": "läuft seit {up}; ",
     "TCP sockets: {socks}": "TCP-Sockets: {socks}",
+    "{n} re-keyed after upgrade {old} → {new}": "{n} nach dem Update {old} → {new} neu zugeordnet",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"ja": JA, "de": DE}

@@ -577,14 +577,15 @@ def _cmd_report(args) -> Path:
         pass
     # Day-over-day (#225): the previous report.json, before it is replaced.
     try:
-        from .engine import ssh_surge_findings
+        from .engine import ssh_drop_findings, ssh_surge_findings
         from .model import ServiceReport
         from .reporting.data import previous_attack
 
         prev = previous_attack(out.with_suffix(".json"), result.generated_at)
         if prev and isinstance(result.attackers, dict):
             result.attackers["previous"] = prev
-            surge = ssh_surge_findings(result.attackers)
+            surge = (ssh_surge_findings(result.attackers)
+                     + ssh_drop_findings(result.attackers))
             if surge:
                 result.services.append(ServiceReport(service="sshd", present=True,
                                                      findings=surge))
