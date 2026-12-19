@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.0
 
 - Report (#404): findings whose identity changed with a kevward upgrade
   (reworded title, as the ssh-gate lines in 0.33.0) are no longer "new" and
