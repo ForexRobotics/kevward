@@ -99,6 +99,11 @@ The console's first call on every connection:
 ```
 
 - `gate_user`: the user this role's gate runs as (`root` for operate).
+- `truthgate_access` (0.34.1+, only when the `truthgate` group exists and the
+  gate does not run as root): `{"group":"truthgate","member":false,"hint":…}`
+  when the console user is not in truthgate's group, so truthgate reads
+  answer `agent_error: no_access`; `kevward setup --console-user …` fixes it
+  (#401).
 - `products.kevward.report_langs` (0.27.0+): languages `report.get` can return
   the HTML report in, e.g. `["en","ja","de"]`. Request one with
   `{"op":"report.get","args":{"format":"html","lang":"de"}}`; the response

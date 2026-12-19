@@ -53,8 +53,13 @@ def env(tmp_path):
     uid, gid = os.getuid(), os.getgid()
     e = su.Env(etc=etc, prefix=prefix, changes_file=tmp_path / "changes.jsonl",
                unit_dir=tmp_path / "units", lookup_user=lambda n: (uid, gid, home),
-               runner=Runner(), now=NOW, is_root=lambda: True)
+               runner=Runner(), now=NOW, is_root=lambda: True,
+               lookup_group=_no_group)
     return e, home
+
+
+def _no_group(name):
+    raise KeyError(name)
 
 
 def test_parse_pubkey():
@@ -96,7 +101,7 @@ def test_keys_sudoers_idempotent_and_replaces(env):
     assert oct(sud.stat().st_mode & 0o777) == "0o440"
     assert e.runner.calls[0][:2] == ["visudo", "-cf"]
     assert {a["kind"]: a["action"] for a in d["actions"]} == {
-        "authorized_keys": "update", "sudoers": "create"}
+        "authorized_keys": "update", "sudoers": "create", "truthgate_group": "skipped"}
     # second run: nothing changes, nothing recorded twice
     d2 = su.setup(console_user="ktakahashi", read_key=READ, operate_key=OPERATE, env=e)
     assert d2["changed"] is False and ak.read_text().splitlines() == lines
@@ -323,3 +328,59 @@ def test_key_name_prefix_rejected(env):
     with pytest.raises(su.GateError) as ei:
         su.setup(console_user="ktakahashi", read_key=READ, key_prefix="Bad Name", env=e)
     assert ei.value.code == "bad_request"
+
+
+# --- #401: console user in the truthgate group ---------------------------------------
+
+def test_truthgate_group_added_once(env):
+    e, _home = env
+    groups = {"truthgate": (991, [])}
+    e.lookup_group = lambda n: groups[n]
+    k = key(1, "console")
+    d = su.setup(console_user="ktakahashi", read_key=k, env=e)
+    tg = [a for a in d["actions"] if a["kind"] == "truthgate_group"]
+    assert tg == [{"kind": "truthgate_group", "path": "truthgate", "action": "update",
+                   "user": "ktakahashi", "note": "applies to new SSH sessions"}]
+    assert ["usermod", "-aG", "truthgate", "ktakahashi"] in e.runner.calls
+    groups["truthgate"] = (991, ["ktakahashi"])          # what usermod did
+    n = len(e.runner.calls)
+    d = su.setup(console_user="ktakahashi", read_key=k, env=e)
+    assert [a["action"] for a in d["actions"] if a["kind"] == "truthgate_group"] == [
+        "unchanged"]
+    assert all(c[0] != "usermod" for c in e.runner.calls[n:])
+
+
+def test_truthgate_group_missing_is_reported_not_created(env):
+    e, _home = env
+    k = key(1, "console")
+    d = su.setup(console_user="ktakahashi", read_key=k, env=e)
+    tg = next(a for a in d["actions"] if a["kind"] == "truthgate_group")
+    assert tg["action"] == "skipped" and "run kevward setup again" in tg["reason"]
+    assert not any(c[0] in ("usermod", "groupadd", "addgroup") for c in e.runner.calls)
+
+
+def test_truthgate_group_dry_run_changes_nothing(env):
+    e, _home = env
+    e.lookup_group = lambda n: (991, [])
+    k = key(1, "console")
+    d = su.setup(console_user="ktakahashi", read_key=k, dry_run=True, env=e)
+    assert any(a["kind"] == "truthgate_group" and a["action"] == "update"
+               for a in d["actions"])
+    assert not any(c[0] == "usermod" for c in e.runner.calls)
+
+
+def test_truthgate_access_hint():
+    from kevward.truthgate import truthgate_access
+
+    class G:
+        gr_gid = 991
+
+    def nogroup(name):
+        raise KeyError(name)
+
+    assert truthgate_access(getgrnam=lambda n: G, uid=1000, groups=[1000, 991]) == {
+        "group": "truthgate", "member": True}
+    out = truthgate_access(getgrnam=lambda n: G, uid=1000, groups=[1000])
+    assert out["member"] is False and "kevward setup" in out["hint"]
+    assert truthgate_access(getgrnam=lambda n: G, uid=0, groups=[]) is None
+    assert truthgate_access(getgrnam=nogroup, uid=1000, groups=[]) is None

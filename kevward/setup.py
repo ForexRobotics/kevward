@@ -78,6 +78,15 @@ class Env:
     is_root: object = None
     state_dir: Path = Path("/var/lib/kevward")
     signing_supported: object = None    # () -> bool; default signing.supported
+    lookup_group: object = None         # name -> (gid, members); default grp
+
+    def group(self, name: str) -> tuple[int, list[str]]:
+        if self.lookup_group:
+            return self.lookup_group(name)
+        import grp
+
+        g = grp.getgrnam(name)
+        return g.gr_gid, list(g.gr_mem)
 
     def user(self, name: str) -> tuple[int, int, Path]:
         if self.lookup_user:
@@ -303,6 +312,37 @@ def step_sudoers(env: Env, plan: Plan, user: str, dry_run: bool,
         except OSError:
             pass
         raise
+
+
+#: truthgate's agent socket is root:truthgate 0660; its read role needs the
+#: group (#401). truthgate's package creates the group; kevward never does —
+#: the group's existence is how truthgate chooses 0660 over 0600.
+TRUTHGATE_GROUP = "truthgate"
+
+
+def step_truthgate_group(env: Env, plan: Plan, user: str, dry_run: bool) -> None:
+    """Put the console user in the ``truthgate`` group when that group exists,
+    so truthgate reads relayed by kevward reach the agent (#401). Idempotent;
+    when the group does not exist yet, say so and change nothing."""
+    try:
+        gid, members = env.group(TRUTHGATE_GROUP)
+    except KeyError:
+        plan.add("truthgate_group", TRUTHGATE_GROUP, "skipped",
+                 reason="no truthgate group on this host (truthgate not installed); "
+                        "run kevward setup again after installing truthgate")
+        return
+    _uid, primary, _home = env.user(user)
+    if user in members or primary == gid:
+        plan.add("truthgate_group", TRUTHGATE_GROUP, "unchanged", user=user)
+        return
+    plan.add("truthgate_group", TRUTHGATE_GROUP, "update", user=user,
+             note="applies to new SSH sessions")
+    if dry_run:
+        return
+    r = (env.runner or run)(["usermod", "-aG", TRUTHGATE_GROUP, user], timeout=30)
+    if r.rc != 0:
+        raise GateError("internal", f"usermod -aG {TRUTHGATE_GROUP} {user} failed: "
+                        + (r.err or r.out).strip()[:200])
 
 
 #: Settings setup may turn on in config.toml, by flag (#191).
@@ -795,6 +835,8 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
             step_timer(env, plan, dry_run, timer_at, timer_jitter)
         if operate_key:
             step_sudoers(env, plan, console_user, dry_run, key_prefix)
+        if console_user:   # truthgate reads through kevward's entry point (#401)
+            step_truthgate_group(env, plan, console_user, dry_run)
         step_keys(env, plan, console_user or "", read_key, operate_key, dry_run, key_prefix)
         if refresh:
             step_refresh(env, plan, dry_run)
