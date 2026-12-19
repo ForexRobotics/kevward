@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- setup (#401): with `--console-user`, the console user is added to the
+  `truthgate` group when truthgate is installed (the group exists), so
+  truthgate reads through kevward's read gate reach truthgate's agent socket
+  instead of answering `agent_error: no_access`. Idempotent; without the
+  group setup reports `skipped` and creates nothing.
+- ssh-gate (#401): `gate.capabilities` carries `truthgate_access` with a hint
+  when the read gate's user is not in the `truthgate` group.
+
 ## 0.34.0
 
 - apt (#396): packages whose installed version comes from a retired

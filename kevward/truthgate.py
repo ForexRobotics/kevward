@@ -110,6 +110,29 @@ def relay(raw: bytes, role: str, cfg, *, client: str, key: str | None,
     return RawResponse(data, line + b"\n")
 
 
+def truthgate_access(getgrnam=None, uid=None, groups=None) -> dict | None:
+    """Can this (non-root) gate process open truthgate's agent socket?
+    None when there is no truthgate group or when running as root (#401)."""
+    import grp
+
+    from .setup import TRUTHGATE_GROUP
+
+    try:
+        gid = (getgrnam or grp.getgrnam)(TRUTHGATE_GROUP).gr_gid
+    except KeyError:
+        return None
+    if (os.getuid() if uid is None else uid) == 0:
+        return None
+    member = gid in (os.getgroups() if groups is None else groups) \
+        or (groups is None and os.getgid() == gid)
+    out = {"group": TRUTHGATE_GROUP, "member": member}
+    if not member:
+        out["hint"] = ("this console user is not in the truthgate group, so truthgate "
+                       "reads answer agent_error no_access; run kevward setup again "
+                       "with --console-user (as root), then reconnect")
+    return out
+
+
 def capabilities(role: str, cfg, ops: list[str], *, client: str, key: str | None,
                  runner=None, check=None, changes_file=None, client_status=None,
                  pqc_opts=None, pqc_status_opts=None, policy_opts=None) -> dict:
@@ -140,6 +163,12 @@ def capabilities(role: str, cfg, ops: list[str], *, client: str, key: str | None
         pass
     out = {"protocol": PROTOCOL, "role": role, "gate_user": gate_user(),
            "products": products}
+    try:   # #401: the read role reaches truthgate's agent only in its group
+        acc = truthgate_access()
+        if acc is not None:
+            out["truthgate_access"] = acc
+    except Exception:  # noqa: BLE001
+        pass
     try:   # #361: signed policy: trust anchor, last serial, where each key comes from
         from .policy import capability as policy_cap
 
