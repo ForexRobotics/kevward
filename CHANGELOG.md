@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.34.1
 
 - setup (#401): with `--console-user`, the console user is added to the
   `truthgate` group when truthgate is installed (the group exists), so
