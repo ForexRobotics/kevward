@@ -76,6 +76,10 @@ class Finding:
     # and its values. ``title`` stays the English text; the report renders
     # t(title_msg, **title_args) when set.
     title_msg: str | None = None
+    # Stable identity for "what changed since the previous report" (#404):
+    # when set, the change tracker matches on it instead of on the title, so
+    # rewording a title does not make the finding "new".
+    ident: str | None = None
     title_args: dict[str, str] = field(default_factory=dict)
     # The Ubuntu Security Notice this update is, and its CVEs (#390).
     advisory: str | None = None

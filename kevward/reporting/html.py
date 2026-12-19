@@ -278,11 +278,18 @@ def _changes_line(result, t: Translator = _EN) -> str:
     ch = getattr(result, "changes", None)
     if not ch:
         return ""
-    return t("since the previous report ({version}): {new_check} new check(s) · "
+    line = t("since the previous report ({version}): {new_check} new check(s) · "
              "{new} new · {escalated} escalated · {resolved} resolved",
              version=_esc(ch.get("previous_kevward_version") or "?"),
              new_check=ch.get("new_check", 0), new=ch.get("new", 0),
              escalated=ch.get("escalated", 0), resolved=ch.get("resolved", 0))
+    if ch.get("rekeyed"):   # #404
+        from .. import __version__
+
+        line += " · " + t("{n} re-keyed after upgrade {old} → {new}", n=ch["rekeyed"],
+                          old=_esc(ch.get("previous_kevward_version") or "?"),
+                          new=_esc(__version__))
+    return line
 
 
 _PKG_KINDS = ("security_update", "minor_upgrade")

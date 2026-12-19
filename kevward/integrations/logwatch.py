@@ -147,6 +147,19 @@ def logwatch_summary() -> str | None:
     return res.out if res.ok else None
 
 
+def _newest_mtime(log_glob: str) -> str | None:
+    import glob
+    import os
+
+    try:
+        t = max((os.path.getmtime(p) for p in glob.glob(log_glob)), default=None)
+    except OSError:
+        return None
+    if t is None:
+        return None
+    return datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds")
+
+
 def collect(log_glob: str = "/var/log/auth.log*", since: datetime | None = None) -> dict:
     now = datetime.now().astimezone()
     agg = summarize_failures(_iter_lines(log_glob), now, since)
@@ -170,4 +183,7 @@ def collect(log_glob: str = "/var/log/auth.log*", since: datetime | None = None)
         # failures since `since` (fail2ban's start, #375); None without it
         "ssh_attempts_since": agg["attempts_since"],
         "ssh_since": iso(since),
+        # when the newest auth log was last written (#404): a sudden drop in
+        # failures with a stale log means logging stopped, not the attacks
+        "auth_log_mtime": _newest_mtime(log_glob),
     }

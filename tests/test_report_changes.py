@@ -59,7 +59,7 @@ def test_labels():
     assert (cur[0].previous_kind, cur[0].previous_severity) == ("minor_upgrade", "low")
     assert s == {"previous_generated_at": "2026-12-02T00:00:00+00:00",
                  "previous_kevward_version": "0.24.0",
-                 "new_check": 1, "new": 2, "escalated": 1, "resolved": 0}
+                 "new_check": 1, "new": 2, "escalated": 1, "resolved": 0, "rekeyed": 0}
 
 
 def test_same_version_missing_plugin_is_new_not_new_check():

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Report (#404): findings whose identity changed with a kevward upgrade
+  (reworded title, as the ssh-gate lines in 0.33.0) are no longer "new" and
+  "resolved": after an upgrade, an unmatched finding whose title extends (or
+  is extended by) an unmatched previous one of the same service and kind is
+  the same finding; the header says "N re-keyed after upgrade X → Y". ssh-gate
+  lines now carry a stable `ident` (job / serial / source address), which the
+  change tracker prefers to the title.
+- Report (#404): INFO "sshd failed logins dropped to N … — check that auth
+  logging still works" when the 24 h count falls far below both the previous
+  report and the 7-day daily average; with the auth log's last write time
+  (`logwatch.auth_log_mtime`).
+
 ## 0.34.1
 
 - setup (#401): with `--console-user`, the console user is added to the

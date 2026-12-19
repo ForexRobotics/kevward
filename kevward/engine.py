@@ -220,6 +220,38 @@ def apt_refresh_findings(refresh: dict, now=None) -> list[Finding]:
 SSH_SURGE_FACTOR, SSH_SURGE_MIN = 2.0, 50
 
 
+SSH_DROP_MIN = 50       # at least this many fewer than both bases
+SSH_DROP_FACTOR = 3     # and at most a third of both
+
+
+def ssh_drop_findings(attackers: dict) -> list[Finding]:
+    """INFO when sshd failures fell far below both the previous report and the
+    7-day daily average (#404): usually good news, but it looks the same when
+    auth logging stopped (rotation failure, journald only, port change). Pure."""
+    lw = (attackers or {}).get("logwatch") or {}
+    prev = (attackers or {}).get("previous") or {}
+    cur, before, n7 = lw.get("ssh_attempts_24h"), prev.get("ssh_failed_24h"), \
+        lw.get("ssh_attempts_7d")
+    if not all(isinstance(x, int) for x in (cur, before, n7)) or n7 < cur:
+        return []
+    avg = round(n7 / 7)
+    for base in (before, avg):
+        if base - cur < SSH_DROP_MIN or cur * SSH_DROP_FACTOR > base:
+            return []
+    pct = round(100 * (cur - before) / before)
+    mt = lw.get("auth_log_mtime")
+    when = f"; auth log last written {str(mt)[:16].replace('T', ' ')}" if mt else ""
+    return [Finding(service="sshd", kind=FindingKind.CONFIG, severity=Severity.INFO,
+                    title=f"sshd failed logins dropped to {cur} in the last 24 h "
+                          f"(previous report: {before}, {pct}%; 7-day average: "
+                          f"{avg:,}/day) — check that auth logging still works",
+                    detail=("A fall this large is usually quieter scanners, but it looks "
+                            "the same when failures stop being logged: auth.log rotation "
+                            "failed, sshd logs only to the journal, or sshd moved port. "
+                            f"Check that /var/log/auth.log is still written{when}."),
+                    ident="sshd:drop")]
+
+
 def ssh_surge_findings(attackers: dict) -> list[Finding]:
     """INFO when sshd failures in the last 24 h jumped since the previous
     report. Pure."""
@@ -512,6 +544,9 @@ def gate_change_findings(records: list[dict]) -> list[Finding]:
                 detail=f"{type(e).__name__}: {e}"[:200] + ". See "
                        "/var/lib/kevward/ssh-gate-changes.jsonl.")
         if f is not None:
+            if isinstance(rec, dict) and not f.ident:   # #404: one record, one identity
+                f.ident = (f"gate:{rec.get('kind') or 'config.set'}:"
+                           f"{rec.get('job_id') or rec.get('serial') or rec.get('time') or '?'}")
             out.append(f)
     return out
 
