@@ -154,6 +154,18 @@ def _last_refusal() -> dict | None:
     return last_refusal()
 
 
+def _apply_history(jobs_dir: Path | None = None) -> list[dict]:
+    from ..apply_history import host_history
+
+    return host_history(jobs_dir=jobs_dir)
+
+
+def _running_kernel() -> str | None:
+    from ..apply_history import running_kernel
+
+    return running_kernel()
+
+
 def report_data(result: RunResult, jobs_dir: Path | None = None) -> dict:
     from ..gate_apply import JOBS_DIR, last_apply
 
@@ -163,6 +175,9 @@ def report_data(result: RunResult, jobs_dir: Path | None = None) -> dict:
             "last_apply": last_apply(jobs_dir or JOBS_DIR),
             # An apply refused under truthgate's lockdown mode (#247).
             "apply_refused": _last_refusal(),
+            # every update run of the last 30 days, with versions (#410)
+            "apply_history": _apply_history(jobs_dir),
+            "running_kernel": _running_kernel(),
             "summary": summarize(result)}
 
 

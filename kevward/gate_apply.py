@@ -595,6 +595,10 @@ def run_job(cfg: Config, *, expect: str | None, job_id: str | None,
     vers = {p: to[p] for p in res["installed"] if p in to}
     if vers:
         res["versions"] = vers
+    # service / kind / origin per planned package, for the apply history (#410)
+    res["planned"] = {it["package"]: {"service": it.get("service"), "kind": it.get("kind"),
+                                      "origin": it.get("origin")}
+                      for it in plan.get("items") or [] if it.get("package")}
     if window_info:
         res["window"] = window_info
     if reboot_at and needs:

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- report.json (#410): `apply_history` — every update run of the last 30
+  days (at most 50, newest first): console jobs, `kevward apply` from the
+  timer or a shell, unattended-upgrades and apt run by hand, with the
+  versions apt actually installed (from /var/log/apt/history.log), the
+  service (`kernel` for kernel packages), kind / origin for kevward's runs,
+  failures, refusals and reboot. `kevward apply` now records its runs in
+  /var/lib/kevward/apply-runs.jsonl; apply jobs keep the plan's service /
+  kind / origin. `running_kernel` is in every report. Additive:
+  `schema_version` stays 1.
+
 ## 0.35.1
 
 - Fix (#407): the upstream check for Node.js and Surý PHP recommended the
