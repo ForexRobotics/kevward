@@ -76,6 +76,8 @@ RunResult above, plus:
 | `summary` | object: `counts`, `act_now`, `apt_rows_deduplicated`, `audit_indicators`, `kev`, `attack`, `changes` | no |
 | `summary.changes` | {`previous_generated_at`, `previous_kevward_version`, `new_check`, `new`, `escalated`, `resolved`, `rekeyed` (#404)} (#325) | yes (no usable previous report) |
 | `last_apply` | {`job_id`, `finished`, `state`, `installed_count`} | yes |
+| `apply_history` | list, newest first, last 30 days, at most 50 (#410): {`id`, `started`, `finished` (UTC, `Z`), `source` (`job` / `systemd` / `cli` / `unattended-upgrades` / `apt`), `state` (`succeeded` / `failed` / `refused`), `items` [{`package`, `service` (`kernel` for kernel packages), `from` (null for a new install), `to`, `ok`, `kind`?, `origin`?}], `failed`?, `reboot_required`?, `reboot`?, `job_id`?, `error`?}. Versions are what apt recorded in /var/log/apt/history.log. `kind` / `origin` only for kevward's own runs | no ([] when nothing ran) |
+| `running_kernel` | `uname -r` of the running kernel, e.g. `6.8.0-51-generic` (#410) | yes |
 | `summary.attack.previous` | the base of the day-over-day comparison: {`generated_at`, `ssh_failed_24h`, `ssh_failed_total`, `fail2ban_bans_total`, `hours`}; a report less than 20 h old (rebuilt after an apply) is skipped for the base it carried (#393) | yes |
 | `apply_refused` | {`time`, `source` (`cli` / `systemd` / `job`), `reason`}: an apply refused under truthgate's lockdown mode | yes |
 

@@ -264,6 +264,12 @@ def cmd_apply(args) -> int:
 
     window = None
     fresh = True
+    from datetime import datetime as _dt
+    from datetime import timezone as _tz
+
+    from . import apply_history as _ah
+
+    started = _dt.now(_tz.utc)
     if not dry:
         from .updaters import (
             EXIT_REFUSED,
@@ -288,6 +294,8 @@ def cmd_apply(args) -> int:
             why = window.acquire() if window is not None else None
             if why:
                 record_refusal(why, refusal_source())
+                _ah.record_run(started, _dt.now(_tz.utc), refusal_source(), "refused",
+                               error=why)   # #410
                 print(f"kevward: {why}. Nothing was installed and no reboot was scheduled.")
                 return EXIT_REFUSED
             if window is not None and window.info:
@@ -329,6 +337,18 @@ def cmd_apply(args) -> int:
                 failed = True
         elif reboot_now:
             print("  (not scheduled; use schedule-reboot or --reboot with allow_reboot=true)")
+    if not dry:   # the apply history (#410): timer or shell runs
+        from .updaters import refusal_source as _src
+
+        fails = [{"service": svc.service,
+                  "packages": a.description.removeprefix("install: ").split(", "),
+                  "error": ((a.output or "").strip().splitlines() or [""])[0][:200]}
+                 for svc in result.services for a in svc.actions
+                 if not a.ok and not a.dry_run]
+        _ah.record_run(started, _dt.now(_tz.utc), _src(), "failed" if failed else "succeeded",
+                       planned=_ah.planned_from_result(result), failed=fails,
+                       reboot_required=bool(result.reboot_required),
+                       reboot=sched if sched.get("state") == "scheduled" else None)
     return 1 if failed else 0
 
 
