@@ -259,7 +259,7 @@ def php_upstream_findings(service: str, line: str, installed: str,
         return [Finding(service=service, kind=FindingKind.SECURITY_UPDATE,
                         severity=Severity.MEDIUM,
                         title=f"PHP {up} behind upstream security release {b['security']}",
-                        detail=detail, current_version=installed, fixed_version=b["latest"],
+                        detail=detail, current_version=installed, fixed_version=b["security"],
                         url=url, packages=[pkg] if pkg else [])]
     if b["security_known"]:
         return []   # newer, but not a security release

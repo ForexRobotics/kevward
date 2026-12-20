@@ -69,8 +69,12 @@ def parse_php_releases(data) -> list[dict]:
 
 def behind(installed: str, releases: list[dict], same_minor: bool = False) -> dict | None:
     """Newer releases on the installed line (same major; same major.minor when
-    ``same_minor``): {"latest": "22.23.6", "security": "22.23.5" or None,
-    "security_known": bool}, or None when up to date. Pure."""
+    ``same_minor``): {"latest": "22.24.1", "security": "22.24.0" or None,
+    "security_releases": 2, "security_known": bool}, or None when up to date.
+
+    ``security`` is the NEWEST security release on the line (#407): an older
+    one does not carry the fixes of the later ones, so it is never the version
+    to recommend. Pure."""
     cur = vtuple(installed)
     if not cur:
         return None
@@ -82,7 +86,8 @@ def behind(installed: str, releases: list[dict], same_minor: bool = False) -> di
     newer.sort(key=lambda r: vtuple(r["version"]))
     sec = [r for r in newer if r.get("security")]
     return {"latest": newer[-1]["version"],
-            "security": sec[0]["version"] if sec else None,
+            "security": sec[-1]["version"] if sec else None,
+            "security_releases": len(sec),
             "security_known": any(r.get("security") is not None for r in newer)}
 
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fix (#407): the upstream check for Node.js and Surý PHP recommended the
+  oldest newer security release (e.g. Node.js v22.23.5 while v22.24.0, a later
+  security release, was out). It now names the newest security release on the
+  line, which carries every earlier fix, says how many security releases the
+  host is behind, and uses it as `fixed_version`.
+
 ## 0.35.0
 
 - Report (#404): findings whose identity changed with a kevward upgrade

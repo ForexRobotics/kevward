@@ -29,9 +29,41 @@ def test_vtuple():
 def test_node_behind_security_release():
     rel = upstream.parse_node_index(NODE)
     b = upstream.behind("v22.23.4", rel)
-    assert b == {"latest": "22.23.6", "security": "22.23.5", "security_known": True}
+    assert b == {"latest": "22.23.6", "security": "22.23.5", "security_releases": 1,
+                 "security_known": True}
     assert upstream.behind("v22.23.5", rel)["security"] is None
     assert upstream.behind("v22.23.6", rel) is None
+
+
+# #407: hokaku on 2026-12-20 — 22.23.5 (Nov) and 22.24.0 (Dec 9) are both
+# security releases; only the newest fixes everything.
+DEC = [{"version": "v22.24.0", "security": True, "date": "2026-12-09"},
+       {"version": "v22.23.5", "security": True, "date": "2026-11-11"},
+       {"version": "v22.23.4", "security": False, "date": "2026-10-20"}]
+
+
+def test_newest_security_release_is_recommended():
+    rel = upstream.parse_node_index(DEC)
+    b = upstream.behind("v22.23.4", rel)
+    assert b["security"] == "22.24.0" and b["security_releases"] == 2
+    fs = nodejs.node_upstream_findings("nodejs", "v22.23.4", rel)
+    assert fs[0].title == "Node.js v22.23.4: security release v22.24.0 available"
+    assert fs[0].fixed_version == "22.24.0"
+    assert fs[0].url == "https://nodejs.org/en/blog/release/v22.24.0"
+    assert "2 security releases" in fs[0].detail
+    # a later non-security release is still named as the latest on the line
+    rel2 = upstream.parse_node_index([{"version": "v22.24.1", "security": False}, *DEC])
+    assert nodejs.node_upstream_findings("nodejs", "v22.23.4", rel2)[0].title.endswith(
+        "security release v22.24.0 available (latest on the line: v22.24.1)")
+
+
+def test_php_newest_security_release():
+    rel = upstream.parse_php_releases({"8.3.39": {"tags": ["security"]},
+                                       "8.3.38": {"tags": ["security"]},
+                                       "8.3.37": {"tags": []}})
+    fs = php.php_upstream_findings("php", "8.3", SURY, rel, "php8.3-fpm")
+    assert fs[0].title == "PHP 8.3.37 behind upstream security release 8.3.39"
+    assert fs[0].fixed_version == "8.3.39"
 
 
 def test_node_findings():
