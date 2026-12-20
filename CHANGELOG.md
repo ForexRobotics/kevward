@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.1
 
 - Fix (#407): the upstream check for Node.js and Surý PHP recommended the
   oldest newer security release (e.g. Node.js v22.23.5 while v22.24.0, a later
