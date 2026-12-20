@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.36.0
 
 - report.json (#410): `apply_history` — every update run of the last 30
   days (at most 50, newest first): console jobs, `kevward apply` from the
