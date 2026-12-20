@@ -185,6 +185,11 @@ def node_origin() -> tuple[str, bool]:
     return f"{src} package {pkg}", newer
 
 
+def _n_sec(b: dict) -> str:
+    n = b.get("security_releases") or 1
+    return "a security release" if n == 1 else f"{n} security releases"
+
+
 def node_upstream_findings(service: str, installed: str, releases: list[dict] | None,
                            origin: str = "") -> list[Finding]:
     """MEDIUM when a security release newer than ``installed`` is out on its
@@ -208,8 +213,9 @@ def node_upstream_findings(service: str, installed: str, releases: list[dict] | 
     return [Finding(service=service, kind=FindingKind.SECURITY_UPDATE,
                     severity=Severity.MEDIUM,
                     title=f"Node.js {installed}: security release v{fix} available{latest}",
-                    detail=("nodejs.org lists a security release on this major line that is "
-                            "newer than the installed runtime. Update the same way it was "
-                            "installed, then restart the Node.js services." + where),
-                    current_version=installed.lstrip("v"), fixed_version=b["latest"],
+                    detail=(f"nodejs.org lists {_n_sec(b)} on this major line newer than "
+                            f"the installed runtime; v{fix} is the newest and carries all their "
+                            "fixes. Update to it (or later) the same way node was installed, "
+                            "then restart the Node.js services." + where),
+                    current_version=installed.lstrip("v"), fixed_version=fix,
                     url=f"https://nodejs.org/en/blog/release/v{fix}")]
