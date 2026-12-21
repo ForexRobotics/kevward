@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- remediate (#420): fixes are now **primitives declared per plugin** with
+  bounded, typed arguments — `kernel` `module.block` (an allowlist of
+  rarely-needed modules) and `sysctl.set` (an allowlist of hardening keys and
+  values), `apache` `package.remove-unused-module`, `apt_base`
+  `repo.migrate`, `common` `service.stop` (never ssh, systemd, kevward,
+  truthgate …). Each has check, plan, apply, verify, a **health check**
+  (a failed one fails the job, undo offered) and undo. The three 0.38.0
+  fixes are the same ids, now primitive + args; `remediate.list` also
+  returns the primitive catalogue (the building blocks rules may use, #421).
+
 ## 0.38.0
 
 - ssh-gate (#416): `remediate.list` (read) and `remediate.apply` (operate) —
