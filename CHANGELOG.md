@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- ssh-gate (#413): new read-role op `cve.check` — given up to 20 CVE ids,
+  answers per CVE `fixed` / `vulnerable` / `not_applicable` /
+  `not_installed` / `unknown`, with the installed and fixed versions per
+  package (Ubuntu's per-CVE data for Ubuntu builds; the upstream release per
+  branch for Surý PHP builds), whether apt offers the fix or why it cannot
+  (frozen repository), the conditions checked (mod_php, PHP MySQL extension,
+  OPcache JIT, exposed dev servers, kernel modules), KEV, and when the fix
+  went in (apply_history). Read-only; ~25 s budget. Rules for the 2026-12-17
+  PHP critical CVEs are included.
+
 ## 0.36.0
 
 - report.json (#410): `apply_history` — every update run of the last 30
