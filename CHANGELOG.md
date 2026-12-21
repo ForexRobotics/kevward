@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.37.0
 
 - ssh-gate (#413): new read-role op `cve.check` — given up to 20 CVE ids,
   answers per CVE `fixed` / `vulnerable` / `not_applicable` /
