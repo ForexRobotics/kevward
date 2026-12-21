@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- ssh-gate (#416): `remediate.list` (read) and `remediate.apply` (operate) —
+  kevward's own fixes, each with a check, a dry run, the change, a
+  verification and an undo; run as jobs like `apply.start`, recorded in the
+  change log and apply_history, refused under truthgate lockdown without a
+  window. No command comes from the caller. First fixes:
+  `apt.repo.ondrej-php-to-sury` (from the frozen PPA to packages.sury.org via
+  the PPA's own debsuryorg-repository-php), `apt.remove.unused-mod-php`
+  (only when apache2 is stopped and disabled and nothing else would be
+  removed), `kernel.mitigate.tls-module` (`install tls /bin/false`; refused
+  when kernel TLS is in use). Also `kevward remediate [ID] [--yes] [--undo]`.
+  Findings carry `remediation` (the deprecated-repository finding for
+  ondrej/php names the move). Each fix has `treatment` (avoid / reduce /
+  prepare), `next` and `cves`; `cve.check` lists the fixes per CVE
+  (`remediations`) and on a frozen-PPA package. Dirty Wrap
+  (CVE-2026-145930) is checked against whether the tls module can load.
+- setup (#416): `--known-source IP/CIDR` adds to `[ssh_gate] known_sources`.
+  That list stays host-only: neither the gate nor signed policies can change
+  it (a stolen console key must not be able to silence its own use).
+- apt (#416): a Surý PHP upgrade whose new release fixes a CVE in kevward's
+  table counts as a security update even when php.net's release data cannot
+  be read.
+
 ## 0.37.0
 
 - ssh-gate (#413): new read-role op `cve.check` — given up to 20 CVE ids,

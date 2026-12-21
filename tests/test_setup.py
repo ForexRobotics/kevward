@@ -384,3 +384,20 @@ def test_truthgate_access_hint():
     assert out["member"] is False and "kevward setup" in out["hint"]
     assert truthgate_access(getgrnam=lambda n: G, uid=0, groups=[]) is None
     assert truthgate_access(getgrnam=nogroup, uid=1000, groups=[]) is None
+
+
+# --- #416: known_sources only from setup on the host -----------------------------------------
+
+def test_known_sources_added_once(env):
+    e, _home = env
+    d = su.setup(known_sources=["203.0.113.5", "198.51.100.0/24"], env=e)
+    act = next(a for a in d["actions"] if a.get("key") == "ssh_gate.known_sources")
+    assert act["added"] == ["203.0.113.5/32", "198.51.100.0/24"]
+    from kevward.config import Config
+    cfg = Config.load(e.etc / "kevward" / "config.toml")
+    assert cfg.ssh_gate.known_sources == ["203.0.113.5/32", "198.51.100.0/24"]
+    d = su.setup(known_sources=["203.0.113.5/32"], env=e)
+    assert next(a for a in d["actions"] if a.get("key") == "ssh_gate.known_sources")[
+        "action"] == "unchanged"
+    with pytest.raises(su.GateError):
+        su.setup(known_sources=["not-an-ip"], env=e)

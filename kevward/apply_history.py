@@ -181,7 +181,7 @@ def _read_jobs(jobs_dir: Path) -> list[dict]:
         return []
     for jid in ids:
         job = read_job(jobs_dir, jid) or {}
-        if job.get("kind", "apply") != "apply" or not job.get("finished"):
+        if job.get("kind", "apply") not in ("apply", "remediate") or not job.get("finished"):
             continue
         res = job.get("result") or {}
         state = job.get("state")
@@ -193,6 +193,7 @@ def _read_jobs(jobs_dir: Path) -> list[dict]:
                     "failed": res.get("failed") or [],
                     "reboot_required": bool(res.get("reboot_required")),
                     "reboot": res.get("reboot"),
+                    **({"remediation": job["remediation"]} if job.get("remediation") else {}),
                     **({"error": job["error"]} if job.get("error") else {})})
     return out
 
@@ -250,6 +251,8 @@ def build(runs: list[dict], apt: list[dict], now: datetime, days: int = DAYS,
                "reboot": run.get("reboot")}
         if run.get("job_id"):
             rec["job_id"] = run["job_id"]
+        if run.get("remediation"):    # #416: a remediate job, e.g. the PPA move
+            rec["remediation"] = run["remediation"]
         if run.get("error"):
             rec["error"] = run["error"]
         out.append(rec)

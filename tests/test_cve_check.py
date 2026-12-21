@@ -52,7 +52,9 @@ def test_php_mod_php_cves_not_applicable_on_fpm_host():
     assert p == {"package": "php8.3-fpm", "source": "php8.3", "installed": SURY,
                  "fixed": "8.3.38", "fixed_by": "upstream", "origin": "ppa:ondrej/php",
                  "update_available": False,
-                 "update_blocked": "repository frozen (PPA for PHP (deprecated))"}
+                 "update_blocked": "repository frozen (PPA for PHP (deprecated))",
+                 "remediation": "apt.repo.ondrej-php-to-sury"}
+    assert a["remediations"] == ["apt.remove.unused-mod-php"]
     assert a["conditions"][0]["result"] == "no"
     assert a["data_age"] == "2026-12-21T07:06:00Z" and a["kev"] is False
     # the charset cannot be read: unknown condition → still vulnerable
@@ -153,6 +155,8 @@ def test_conditions_read_the_host(tmp_path):
     (md / "no-tls.conf").write_text("install tls /bin/false\n")
     k = cc.check_kernel_module("tls", str(mods), str(md))
     assert k["result"] == "no" and "no-tls.conf" in k["detail"]
+    (md / "no-tls.conf").unlink()
+    assert cc.check_kernel_module("tls", str(mods), str(md))["result"] == "unknown"
 
 
 def _env(tmp_path):
@@ -180,3 +184,17 @@ def test_gate_op_read_role(tmp_path):
                  changes_file=tmp_path / "c.jsonl", op_opts={"cve_host": www()})
     assert r["code"] == "bad_request"
     assert not Path(tmp_path / "c.jsonl").exists()      # a read op records nothing
+
+
+def test_dirty_wrap_links_tls_mitigation():
+    data = {"packages": [{"name": "linux", "statuses": [
+        {"release_codename": "noble", "status": "needed", "description": ""}]}]}
+    h = www(installed={"linux": [("linux-image-6.8.0-51-generic", "6.8.0-51.52")]},
+            fetch=lambda c: data,
+            checks={"kernel_module_tls": lambda: {"check": "kernel module tls can load",
+                                                  "result": "no", "detail": "blocked"}})
+    r = cc.check(["CVE-2026-145930"], h)[0]
+    assert r["verdict"] == "not_applicable"
+    assert r["remediations"] == ["kernel.mitigate.tls-module"]
+    h.checks["kernel_module_tls"] = lambda: {"check": "x", "result": "unknown", "detail": ""}
+    assert cc.check(["CVE-2026-145930"], h)[0]["verdict"] == "vulnerable"

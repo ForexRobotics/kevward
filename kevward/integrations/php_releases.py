@@ -158,7 +158,16 @@ def classify(changes: list[dict], fetch=fetch_releases) -> None:
         if not branch or not cur or not new or _key(new) <= _key(cur):
             continue
         sec = security_releases_between(fetch(branch), cur, new)
-        if sec is None:
+        if sec is None:   # #416: kevward's own table of fixed releases, offline too
+            from .cve_rules import upstream_fixes
+
+            cves = upstream_fixes(f"php{branch}", c.get("cur"), c.get("new"))
+            if cves:
+                c["security"] = True
+                c["security_why"] = (f"PHP {new} fixes {', '.join(cves)} (kevward's CVE "
+                                     "table), although the apt origin is not a security "
+                                     "pocket")
+                continue
             c["security_unchecked"] = (
                 f"security status unchecked: php.net release data for PHP {branch} "
                 f"was not available or does not list {new} yet")

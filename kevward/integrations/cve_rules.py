@@ -46,8 +46,40 @@ RULES: dict[str, dict] = {
         "conditions": ["php_opcache_jit"],
         "summary": "PHP OPcache JIT memory corruption",
     },
+    # Dirty Wrap: Linux kernel TLS (#416). Ubuntu's data gives the fix; the
+    # condition is whether the tls module can load (kernel.mitigate.tls-module).
+    "CVE-2026-145930": {
+        "product": "linux", "fixed": {}, "conditions": ["kernel_module_tls"],
+        "summary": "Linux kernel TLS (tls module) flaw known as Dirty Wrap",
+    },
     "CVE-2026-128988": {
         "product": "php", "fixed": _PHP_2026_12_17, "conditions": [],
         "summary": "PHP escaping flaw fixed in the 2026-12-17 security releases",
     },
 }
+
+
+def _up(v: str | None) -> tuple[int, ...] | None:
+    import re
+
+    m = re.match(r"^(?:\d+:)?(\d+)\.(\d+)\.(\d+)", v or "")
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def upstream_fixes(source: str, current: str | None, candidate: str | None) -> list[str]:
+    """CVEs in RULES that ``candidate`` fixes and ``current`` does not, for a
+    non-Ubuntu PHP build (#416): the update from 8.3.37 to 8.3.38 is a
+    security update even though apt files it as a normal upgrade. Pure."""
+    import re
+
+    m = re.match(r"^php(\d+\.\d+)$", source or "")
+    cur, cand = _up(current), _up(candidate)
+    if not m or not cur or not cand:
+        return []
+    out = []
+    for cve, rule in sorted(RULES.items()):
+        fixed = _up((rule.get("fixed") or {}).get(m.group(1))) if rule.get("product") == "php" \
+            else None
+        if fixed and cur < fixed <= cand:
+            out.append(cve)
+    return out

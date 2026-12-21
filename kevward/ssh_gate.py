@@ -54,8 +54,9 @@ CHANGE_NOTICE_DAYS = 7
 ROLES = ("read", "operate")
 READ_OPS = ("version", "report.get", "config.get", "config.schema",
             "reboot.status", "schedule.status", "plan", "job.get", "gate.capabilities",
-            "gate.selfpaths", "defense.status", "pqc.report", "cve.check")
+            "gate.selfpaths", "defense.status", "pqc.report", "cve.check", "remediate.list")
 OPERATE_OPS = READ_OPS + ("config.set", "self.update", "reboot.schedule", "reboot.cancel",
+                          "remediate.apply",
                           "schedule.install", "apply.start", "report.refresh",
                           "client.exempt", "client.exempt_clear",
                           "pqc.install", "pqc.uninstall", "pqc.refresh",
@@ -812,6 +813,16 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
                 return {**fail(e.code, e.message), "reason": e.reason, **e.extra}
         if op == "report.get":
             return ok(op_report_get(cfg, args))
+        if op == "remediate.list":   # known fixes that apply here (#416)
+            from .remediate import op_list
+            return ok(op_list(o.get("remediate_host")))
+        if op == "remediate.apply":
+            from .gate_apply import op_remediate_apply
+            return ok(op_remediate_apply(cfg, args, config_path=path,
+                                         changes_file=changes_file, client=client, now=now,
+                                         **{k: o[k] for k in ("jobs_dir", "launcher", "busy")
+                                            if k in o},
+                                         host=o.get("remediate_host")))
         if op == "cve.check":   # read-only verdicts per CVE id (#413)
             from .cve_check import op_cve_check
             return ok(op_cve_check(args, o.get("cve_host")))

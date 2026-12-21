@@ -18,6 +18,7 @@ do not know.
 | `title`, `detail` | string | human-readable; wording may change |
 | `current_version`, `fixed_version`, `cve`, `ref`, `url`, `origin` | string or null | |
 | `priority`, `attack_vectors` | Ubuntu's highest priority over the notice's CVEs, and their CVSS attack vectors (`network`, `adjacent`, `local`, `physical`) (#393) | yes / no |
+| `remediation` | id of the kevward fix for this finding (`remediate.apply`), e.g. `apt.repo.ondrej-php-to-sury` (#416) | yes |
 | `ident` | stable identity used by `summary.changes` instead of the title (#404), e.g. `gate:apply.finish:<job>` | yes / no |
 | `title_msg`, `title_args` | the English template of `title` and its values, for translation (#393) | yes / no |
 | `advisory`, `cves` | string or null (e.g. `USN-9796-1`), list of CVE ids: the Ubuntu Security Notice a security update is (#390); `url` then opens that notice | yes / no |
