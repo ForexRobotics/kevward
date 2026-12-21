@@ -392,6 +392,51 @@ def step_config(env: Env, plan: Plan, settings: list[tuple[str, str]], dry_run: 
     plan.actions[-1]["backup"] = str(backup) if backup else None
 
 
+def step_known_sources(env: Env, plan: Plan, addrs: list[str], dry_run: bool,
+                       now: datetime) -> None:
+    """Add addresses / networks to ``[ssh_gate] known_sources`` (#416). Only
+    here, as root on the host: the list decides which ssh-gate callers are
+    not reported, so neither the gate nor a signed policy may change it."""
+    import ipaddress
+
+    norm = []
+    for a in addrs:
+        try:
+            norm.append(str(ipaddress.ip_network(a.strip(), strict=False)))
+        except ValueError:
+            raise GateError("bad_request", f"not an IP address or CIDR: {a!r}") from None
+    path = env.etc / "kevward" / "config.toml"
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        raw = b""
+    try:
+        data = tomllib.loads(raw.decode("utf-8")) if raw else {}
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+        raise GateError("bad_request", f"{path} is not valid TOML; fix it first") from None
+    have = list((data.get("ssh_gate") or {}).get("known_sources") or [])
+    have_norm = set()
+    for h in have:
+        try:
+            have_norm.add(str(ipaddress.ip_network(str(h).strip(), strict=False)))
+        except ValueError:
+            have_norm.add(str(h))
+    new = [a for a in dict.fromkeys(norm) if a not in have_norm]
+    if not new:
+        plan.add("config", path, "unchanged", key="ssh_gate.known_sources", value=have)
+        return
+    data.setdefault("ssh_gate", {})["known_sources"] = have + new
+    plan.add("config", path, "update" if raw else "create", key="ssh_gate.known_sources",
+             value=have + new, added=new)
+    if dry_run:
+        return
+    text = to_toml(data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    validate_candidate(path, text)
+    backup = replace_config(path, raw, text, now)
+    plan.actions[-1]["backup"] = str(backup) if backup else None
+
+
 def step_signing(env: Env, plan: Plan, *, add: list[str], remove: str | None,
                  fleet: str | None, clear_policy: bool, dry_run: bool) -> dict:
     """The signed-policy trust anchor (#361): who may sign, which fleet this
@@ -770,6 +815,7 @@ def restore(*, dry_run: bool = False, env: Env | None = None,
 def setup(*, console_user: str | None = None, read_key: str | None = None,
           operate_key: str | None = None, ssh_gate: bool = False, timer: bool = False,
           fail2ban_ignore: list[str] | None = None, refresh: bool = False,
+          known_sources: list[str] | None = None,
           self_update: bool = False, allow_reboot: bool = False,
           pqc_install: bool | None = None,
           trusted_signers: list[str] | None = None, no_trusted_signer: str | None = None,
@@ -788,12 +834,13 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
     if console_user and not _USER.match(console_user):
         raise GateError("bad_request", f"invalid user name: {console_user!r}")
     if not (read_key or operate_key or ssh_gate or timer or fail2ban_ignore or refresh
+            or known_sources
             or self_update or allow_reboot or pqc_install is not None
             or trusted_signers or no_trusted_signer or fleet is not None or clear_policy):
         raise GateError("bad_request", "nothing to do: give --read-key, --operate-key, "
                         "--ssh-gate, --self-update, --allow-reboot, --allow-pqc-install, "
                         "--no-allow-pqc-install, --trusted-signer, --fleet, "
-                        "--clear-policy, --timer, "
+                        "--clear-policy, --timer, --known-source, "
                         "--fail2ban-ignore or --refresh")
     if not dry_run and not is_root():
         raise GateError("forbidden", "kevward setup must run as root (sudo)")
@@ -829,6 +876,8 @@ def setup(*, console_user: str | None = None, read_key: str | None = None,
             step_pqc_deps(env, plan, dry_run)
         if settings:
             step_config(env, plan, settings, dry_run, now)
+        if known_sources:
+            step_known_sources(env, plan, known_sources, dry_run, now)
         if fail2ban_ignore:
             step_fail2ban(env, plan, fail2ban_ignore, dry_run)
         if timer:

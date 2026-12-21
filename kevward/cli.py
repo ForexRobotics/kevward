@@ -227,6 +227,33 @@ def plan_tail(result, apply_minor: bool) -> tuple[list[str], bool]:
     return lines, bool(result.reboot_pending or now)
 
 
+def cmd_remediate(args) -> int:
+    """`kevward remediate [ID] [--yes] [--undo]` (#416)."""
+    import json
+
+    from . import gate_apply
+    from . import remediate as rm
+
+    if not args.id:
+        print(json.dumps(rm.op_list(), indent=2, ensure_ascii=False))
+        return 0
+    try:
+        rm.get(args.id)
+    except rm.RemediateError as e:
+        print(f"kevward: {e}")
+        return 2
+    if not args.yes:
+        print(json.dumps(rm.dry_run(args.id, rm.load_host(), undo=args.undo), indent=2,
+                         ensure_ascii=False, default=str))
+        return 0
+    if os.geteuid() != 0:
+        print("kevward: remediate --yes must run as root")
+        return 2
+    cfg = _mkconfig(args, side_effects=True)
+    return gate_apply.run_remediate_job(cfg, args.id, undo=args.undo, job_id=args.job,
+                                        redirect=bool(args.job))
+
+
 def _apply_job(args) -> int:
     """`apply --yes --expect-plan H [--job ID] [--reboot-at T]` (#197): install
     only if the plan still hashes to H. Started by ssh-gate `apply.start`."""
@@ -364,6 +391,7 @@ def cmd_setup(args) -> int:
             data = setup(console_user=args.console_user, read_key=args.read_key,
                          operate_key=args.operate_key, ssh_gate=args.ssh_gate,
                          timer=args.timer, fail2ban_ignore=args.fail2ban_ignore,
+                         known_sources=args.known_source,
                          refresh=args.refresh, self_update=args.self_update,
                          allow_reboot=args.allow_reboot, pqc_install=args.pqc_install,
                          trusted_signers=args.trusted_signer,
@@ -980,6 +1008,14 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--reboot-at", metavar="ISO8601", help=argparse.SUPPRESS)
     a.set_defaults(func=cmd_apply)
 
+    rm = sub.add_parser("remediate", help="list or apply kevward's known fixes")
+    _add_common(rm)
+    rm.add_argument("id", nargs="?", help="remediation id (omit to list)")
+    rm.add_argument("--yes", action="store_true", help="actually apply (else dry-run)")
+    rm.add_argument("--undo", action="store_true", help="undo a fix kevward applied")
+    rm.add_argument("--job", metavar="ID", help=argparse.SUPPRESS)
+    rm.set_defaults(func=cmd_remediate)
+
     r = sub.add_parser("report", help="write HTML posture report")
     _add_common(r)
     r.add_argument("-o", "--output", help="output HTML path")
@@ -1128,6 +1164,9 @@ def build_parser() -> argparse.ArgumentParser:
     su.add_argument("--timer", action="store_true", help="install the daily report timer")
     su.add_argument("--fail2ban-ignore", action="append", metavar="IP/CIDR",
                     help="never ban this address (repeatable; only if fail2ban exists)")
+    su.add_argument("--known-source", action="append", metavar="IP/CIDR",
+                    help="add to [ssh_gate] known_sources (repeatable; host-only: the "
+                         "gate and signed policies cannot change this list)")
     su.add_argument("--refresh", action="store_true",
                     help="post-update steps only (used by ssh-gate self.update)")
     su.add_argument("--restore", action="store_true",

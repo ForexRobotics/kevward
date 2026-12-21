@@ -80,6 +80,8 @@ class Finding:
     # when set, the change tracker matches on it instead of on the title, so
     # rewording a title does not make the finding "new".
     ident: str | None = None
+    # The kevward remediation that fixes this finding (#416), for remediate.apply.
+    remediation: str | None = None
     title_args: dict[str, str] = field(default_factory=dict)
     # The Ubuntu Security Notice this update is, and its CVEs (#390).
     advisory: str | None = None

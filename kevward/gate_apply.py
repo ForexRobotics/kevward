@@ -348,6 +348,8 @@ def last_apply(jobs_dir: Path = JOBS_DIR) -> dict | None:
         return None
     for jid in ids:
         job = read_job(jobs_dir, jid) or {}
+        if job.get("kind", "apply") != "apply":
+            continue      # a remediate job (#416) is not an apply
         if job.get("state") in ("succeeded", "failed") and job.get("finished"):
             res = job.get("result") or {}
             return {"job_id": jid, "finished": job["finished"], "state": job["state"],
@@ -621,3 +623,110 @@ def run_job(cfg: Config, *, expect: str | None, job_id: str | None,
     if failed:
         return finish("failed", 1, res, error=f"{len(failed)} install action(s) failed")
     return finish("succeeded", 0, res)
+
+
+# --- remediations (#416): same job machinery as apply ---------------------------
+
+def op_remediate_apply(cfg: Config, args: dict, *, config_path: Path, changes_file: Path,
+                       client: str, now: datetime, jobs_dir: Path = JOBS_DIR,
+                       launcher=None, busy=None, host=None) -> dict:
+    from . import remediate as rm
+    from .util import run
+
+    unknown = set(args) - {"id", "dry_run", "undo"}
+    if unknown:
+        raise GateError("bad_request", f"unknown argument(s): {', '.join(sorted(unknown))}")
+    rid, undo, dry = args.get("id"), bool(args.get("undo")), bool(args.get("dry_run"))
+    try:
+        r = rm.get(rid)
+    except rm.RemediateError as e:
+        raise GateError("bad_request", str(e)) from None
+    h = host or rm.load_host()
+    if dry:
+        return rm.dry_run(rid, h, undo=undo)
+    pre = rm.dry_run(rid, h, undo=undo)
+    if not pre["applies"]:
+        raise GateError("conflict", f"{rid}: {pre['reason']}")
+    why = (busy or (lambda: busy_reason(jobs_dir)))()
+    if why:
+        raise GateError("conflict", why)
+    if os.geteuid() != 0 and host is None:
+        raise GateError("forbidden", "remediate.apply must run as root (operate role)")
+    job_id = new_job_id(now)
+    unit = unit_name(job_id)
+    job = {"job_id": job_id, "kind": "remediate", "remediation": rid, "undo": undo,
+           "state": "starting", "unit": unit, "started": now.isoformat(timespec="seconds"),
+           "finished": None, "exit_code": None, "client": client,
+           **({"key": _gate_key()} if _gate_key() else {}),
+           "plan": pre.get("plan"), "result": None}
+    write_job(jobs_dir, job)
+    argv = ["systemd-run", f"--unit={unit}", "--collect", "--quiet",
+            f"--description=kevward remediate {rid} (ssh-gate job)",
+            _launcher_exe(), "remediate", rid, "-c", str(config_path), "--yes",
+            "--job", job_id] + (["--undo"] if undo else [])
+    res = (launcher or run)(argv, timeout=30)
+    if res.rc != 0:
+        err = (res.err or res.out).strip()[:200]
+        update_job(jobs_dir, job_id, state="failed", exit_code=res.rc,
+                   finished=now.isoformat(timespec="seconds"),
+                   error=f"systemd-run failed: {err}")
+        raise GateError("internal", f"systemd-run failed: {err}")
+    prune_jobs(jobs_dir)
+    _record(changes_file, {"time": now.isoformat(timespec="seconds"), "client": client,
+                           "kind": "remediate.start", "job_id": job_id,
+                           "remediation": rid, "undo": undo})
+    return {"job_id": job_id, "unit": unit, "id": rid, "undo": undo,
+            "reversible": r.reversible, "plan": pre.get("plan")}
+
+
+def run_remediate_job(cfg: Config, rid: str, *, undo: bool, job_id: str | None,
+                      jobs_dir: Path = JOBS_DIR, changes_file: Path = CHANGES_FILE,
+                      host=None, window=None, redirect: bool = True, now_fn=None) -> int:
+    """Body of a remediate job (or a local `kevward remediate ID --yes`)."""
+    from . import remediate as rm
+    from .updaters import EXIT_REFUSED
+
+    now_fn = now_fn or (lambda: datetime.now(timezone.utc))
+    if job_id:
+        if redirect:
+            _redirect_output(jobs_dir / f"{job_id}.log")
+        update_job(jobs_dir, job_id, state="running")
+
+    def finish(state, code, result=None, error=None):
+        fin = now_fn().isoformat(timespec="seconds")
+        if job_id:
+            update_job(jobs_dir, job_id, state=state, exit_code=code, finished=fin,
+                       result=result, **({"error": error} if error else {}))
+            job = read_job(jobs_dir, job_id) or {}
+            _record(changes_file, {"time": fin, "kind": "remediate.finish", "job_id": job_id,
+                                   "remediation": rid, "undo": undo, "state": state,
+                                   **({"client": job["client"]} if job.get("client") else {}),
+                                   **({"error": error} if error else {})})
+        print(json.dumps({"state": state, "result": result, "error": error},
+                         ensure_ascii=False, default=str))
+        return code
+
+    if window is None:
+        from .updaters import is_lockdown, truthgate_status
+
+        st = truthgate_status(cfg)
+        if st.get("installed") and is_lockdown(st.get("mode")) and not st.get("maintenance"):
+            from .tgwindow import ApplyWindow, current_unit
+
+            window = ApplyWindow(cfg, minutes=15, unit=current_unit())
+        else:
+            window = _NoWindow()
+    why = window.acquire()
+    if why:
+        return finish("failed", EXIT_REFUSED, error=f"{why}; nothing was changed")
+    try:
+        res = rm.execute(rid, host or rm.load_host(), undo=undo, job_id=job_id,
+                         now=now_fn())
+    except rm.RemediateError as e:
+        partial = e.args[1] if len(e.args) > 1 else None
+        return finish("failed", 1, result=partial, error=str(e.args[0]))
+    except Exception as e:  # noqa: BLE001
+        return finish("failed", 1, error=f"{type(e).__name__}: {str(e)[:200]}")
+    finally:
+        window.release()
+    return finish("succeeded", 0, result=res)

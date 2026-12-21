@@ -129,9 +129,16 @@ def findings(repos: list[dict], installed: set[tuple[str, str]],
                   f"packages look up to date while security fixes go elsewhere: {shown}. ")
         detail += (f"Move to {moved.group(0)} and run the update."
                    if moved else "Move to the repository that replaced it and run the update.")
+        fix = ("apt.repo.ondrej-php-to-sury"
+               if re.search(r"ondrej[/_]php", repo["name"]) else None)
+        if fix:
+            detail += (" kevward can do the move: remediation " + fix
+                       + " (`kevward remediate " + fix + "`, or remediate.apply from the "
+                       "console). Accepting the new label with "
+                       "--allow-releaseinfo-change-label keeps you on the frozen PPA.")
         out.append(Finding(service=service, kind=FindingKind.CONFIG,
                            severity=Severity.MEDIUM, title=title, detail=detail,
-                           packages=mine))
+                           packages=mine, remediation=fix))
     return out
 
 

@@ -476,6 +476,24 @@ def _gate_change(rec: dict, finished: set) -> Finding | None:
             title=title,
             detail=detail + "Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl); "
             "if you did not request this, revoke the console's operate key."))
+    if kind == "remediate.start" and rec.get("job_id") in finished:
+        return None
+    if kind in ("remediate.start", "remediate.finish"):    # #416
+        what = ("undo of " if rec.get("undo") else "") + f"remediation {rec.get('remediation')}"
+        at = f"at {rec.get('time', '?')} {_from(rec)}"
+        if kind == "remediate.start":
+            title = f"{what} started via ssh-gate (job {rec.get('job_id')}) {at}"
+        elif rec.get("state") == "succeeded":
+            title = f"{what} applied via ssh-gate (job {rec.get('job_id')}) {at}"
+        else:
+            title = f"{what} failed via ssh-gate (job {rec.get('job_id')}) {at}"
+        return Finding(
+            service="kevward", kind=FindingKind.CONFIG,
+            severity=Severity.MEDIUM if rec.get("state") == "failed" else Severity.INFO,
+            title=title,
+            detail=(f"Error: {rec['error']}. " if rec.get("error") else "")
+            + "Shown for 7 days (/var/lib/kevward/ssh-gate-changes.jsonl); if you did not "
+              "request this, revoke the console's operate key.")
     if kind == "report.refresh":
         return None  # rebuilding the report changes nothing on the host
     if kind in ("client.exempt", "client.exempt_clear"):   # #291
@@ -531,7 +549,8 @@ def gate_change_findings(records: list[dict]) -> list[Finding]:
     One record that cannot be read never hides the others (#379)."""
     out = []
     finished = {r.get("job_id") for r in records
-                if isinstance(r, dict) and r.get("kind") == "apply.finish"}
+                if isinstance(r, dict) and r.get("kind") in ("apply.finish",
+                                                             "remediate.finish")}
     for rec in records:
         try:
             f = _gate_change(rec, finished)
