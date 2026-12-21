@@ -54,7 +54,7 @@ CHANGE_NOTICE_DAYS = 7
 ROLES = ("read", "operate")
 READ_OPS = ("version", "report.get", "config.get", "config.schema",
             "reboot.status", "schedule.status", "plan", "job.get", "gate.capabilities",
-            "gate.selfpaths", "defense.status", "pqc.report")
+            "gate.selfpaths", "defense.status", "pqc.report", "cve.check")
 OPERATE_OPS = READ_OPS + ("config.set", "self.update", "reboot.schedule", "reboot.cancel",
                           "schedule.install", "apply.start", "report.refresh",
                           "client.exempt", "client.exempt_clear",
@@ -812,6 +812,9 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
                 return {**fail(e.code, e.message), "reason": e.reason, **e.extra}
         if op == "report.get":
             return ok(op_report_get(cfg, args))
+        if op == "cve.check":   # read-only verdicts per CVE id (#413)
+            from .cve_check import op_cve_check
+            return ok(op_cve_check(args, o.get("cve_host")))
         if op == "defense.status":
             return ok(op_defense_status(cfg, args, role, **(op_opts or {}).get(
                 "defense", {})))

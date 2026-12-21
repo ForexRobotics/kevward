@@ -201,6 +201,7 @@ running anything; `pqc.install` checks again before it acts.
 | op | role | args | result |
 |---|---|---|---|
 | `pqc.report` | read | `date`: `"latest"` (default) or `"YYYY-MM-DD"` | `{format:"json", date, path, sha256, mtime, content, dates, last_run, plan, generated, error}`; `content` (= `plan`) is pqc-compass's plan JSON unchanged; `dates` newest first; `error` is the last run's error when it failed (`content` is then the last good result) |
+| `cve.check` | read | `ids`: 1–20 CVE ids | `{results:[{id, verdict, summary, packages:[{package, source, installed, fixed, fixed_by, origin, update_available, update_blocked?}], conditions:[{check, result, detail}], kev, fixed_at, data_age, note}], checked_at}`; `verdict`: `fixed` / `vulnerable` / `not_applicable` / `not_installed` / `unknown`, or `invalid` for an id that is not `CVE-YYYY-NNNN…`. Read-only (no apt update); ~25 s budget, then cached data only (0.37.0+, #413) |
 | `pqc.install` | operate | `version` (`"0.6.0"`) | `{old, new, created, duration_s, pip_tail, refresh}` |
 | `pqc.uninstall` | operate | `purge` (bool, default false) | `{removed, prefix, purged}` |
 | `pqc.refresh` | operate | — | `{started, unit, running, previous_run}` |
