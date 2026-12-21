@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ForexRobotics/kevward/schemas/rule.schema.json",
+  "title": "kevward mitigation rule",
+  "description": "One mitigation rule (#421): picks a kevward primitive and its arguments for given CVEs. Arguments are additionally checked against the primitive's own schema (kevward remediate.list -> primitives). No command can be expressed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "cves", "plugin", "primitive", "args", "treatment", "risk", "source", "summary"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^mitigate\\.[A-Za-z0-9._-]{1,120}$"},
+    "cves": {"type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true,
+             "items": {"type": "string", "pattern": "^CVE-\\d{4}-\\d{4,7}$"}},
+    "plugin": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,30}$"},
+    "primitive": {"type": "string", "pattern": "^[a-z][a-z0-9.-]{0,60}$"},
+    "args": {"type": "object"},
+    "applies_if": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "kernel_min": {"type": "string", "pattern": "^\\d+\\.\\d+(\\.\\d+)?$"},
+        "kernel_max": {"type": "string", "pattern": "^\\d+\\.\\d+(\\.\\d+)?$"},
+        "codenames": {"type": "array", "items": {"type": "string", "pattern": "^[a-z]{3,20}$"}}
+      }
+    },
+    "treatment": {"enum": ["avoid", "reduce", "prepare"]},
+    "risk": {"enum": ["low", "medium", "high"]},
+    "source": {"type": "string", "pattern": "^https://[^\\s]{1,400}$"},
+    "summary": {"type": "string", "minLength": 1, "maxLength": 300},
+    "expires_when": {"enum": ["fixed_package_available", "never"]},
+    "tested": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "bundle_ci_run": {"type": "string", "maxLength": 200},
+        "os": {"type": "array", "items": {"type": "string", "pattern": "^[a-z]+-\\d+(\\.\\d+)?$"}}
+      }
+    }
+  }
+}

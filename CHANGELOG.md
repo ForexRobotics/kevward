@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Rules (#421): mitigation rules as data — `schemas/rule.schema.json` and
+  `kevward.rules` (validate / load / applies_here / to_remediation). A rule
+  can only name a known primitive with arguments its schema allows; anything
+  else is dropped and reported. Not wired to any source yet: rules will come
+  only from verified, signed bundles (#422).
 - remediate (#420): fixes are now **primitives declared per plugin** with
   bounded, typed arguments — `kernel` `module.block` (an allowlist of
   rarely-needed modules) and `sysctl.set` (an allowlist of hardening keys and
