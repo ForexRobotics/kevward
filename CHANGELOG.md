@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.38.0
 
 - ssh-gate (#416): `remediate.list` (read) and `remediate.apply` (operate) —
   kevward's own fixes, each with a check, a dry run, the change, a
