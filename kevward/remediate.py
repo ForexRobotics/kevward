@@ -103,6 +103,12 @@ class Remediation:
     summary: str
     restarts: list[str] = field(default_factory=list)
     needs: str = "operate"
+    # How the console's risk register counts it (#416): "avoid" removes the
+    # exposure, "reduce" mitigates it, "prepare" changes nothing by itself
+    # but lets the next step (``next``) bring the fix.
+    treatment: str = "reduce"
+    next: str | None = None
+    cves: list[str] = field(default_factory=list)   # CVEs this fix answers
 
     def check(self, h: Host) -> tuple[bool, str]:
         raise NotImplementedError
@@ -127,6 +133,7 @@ class Remediation:
         return {"id": self.id, "title": self.title, "applies": applies, "reason": why,
                 "risk": self.risk, "restarts": list(self.restarts),
                 "reversible": self.reversible, "needs": self.needs, "summary": self.summary,
+                "treatment": self.treatment, "next": self.next, "cves": list(self.cves),
                 "applied": _load_state(h, self.id) is not None}
 
 
@@ -346,21 +353,22 @@ REMEDIATIONS: dict[str, Remediation] = {r.id: r for r in (
     OndrejToSury(
         id="apt.repo.ondrej-php-to-sury",
         title="Move PHP from the frozen ondrej/php PPA to packages.sury.org",
-        risk="low", reversible=True,
+        risk="low", reversible=True, treatment="prepare", next="apply",
         summary="Installs debsuryorg-repository-php (from the PPA, signed by the key apt "
                 "already trusts), disables the PPA entry, runs apt update. No package is "
                 "removed or downgraded; apply the PHP updates afterwards."),
     UnusedModPhp(
         id="apt.remove.unused-mod-php",
         title="Remove the unused Apache PHP module (libapache2-mod-php*)",
-        risk="low", reversible=True,
+        risk="low", reversible=True, treatment="avoid",
+        cves=["CVE-2026-151113", "CVE-2026-150630"],
         summary="apache2 is stopped and disabled and has no php module enabled; removes "
                 "libapache2-mod-php* only (refused if apt would remove anything else). "
                 "Undo reinstalls them."),
     TlsModule(
         id="kernel.mitigate.tls-module",
         title="Keep the kernel tls module from loading (Dirty Wrap mitigation)",
-        risk="low", reversible=True,
+        risk="low", reversible=True, treatment="reduce", cves=["CVE-2026-145930"],
         summary=f"Writes /etc/modprobe.d/{TLS_CONF} with '{TLS_LINE}'. Refused when "
                 "nginx uses kernel TLS or tls is in use. A loaded module stays until the "
                 "next reboot."),
@@ -434,7 +442,7 @@ def dry_run(rid: str, h: Host, undo: bool = False) -> dict:
                 f"{st.get('applied_at', '?')} (job {st.get('job_id') or '-'})", "state": st}
     applies, why = r.check(h)
     out = {"id": rid, "applies": applies, "reason": why, "reversible": r.reversible,
-           "risk": r.risk}
+           "risk": r.risk, "treatment": r.treatment, "next": r.next}
     if applies:
         out["plan"] = r.plan(h)
     return out
@@ -463,8 +471,13 @@ def execute(rid: str, h: Host, *, undo: bool = False, job_id: str | None = None,
     h.installed = None
     ok, detail = r.verify(h)
     res = {"id": rid, "plan": plan, "done": done, "verified": ok, "verify": detail,
-           "reversible": r.reversible}
+           "reversible": r.reversible, "treatment": r.treatment, "next": r.next}
     if not ok:
         res["undo_available"] = r.reversible
         raise RemediateError(f"verification failed: {detail}", res)
     return res
+
+
+def for_cve(cve: str) -> list[str]:
+    """Ids of the fixes that answer ``cve`` (#416). Pure."""
+    return [r.id for r in REMEDIATIONS.values() if cve in r.cves]

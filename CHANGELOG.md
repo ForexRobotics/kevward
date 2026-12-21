@@ -13,7 +13,10 @@
   removed), `kernel.mitigate.tls-module` (`install tls /bin/false`; refused
   when kernel TLS is in use). Also `kevward remediate [ID] [--yes] [--undo]`.
   Findings carry `remediation` (the deprecated-repository finding for
-  ondrej/php names the move).
+  ondrej/php names the move). Each fix has `treatment` (avoid / reduce /
+  prepare), `next` and `cves`; `cve.check` lists the fixes per CVE
+  (`remediations`) and on a frozen-PPA package. Dirty Wrap
+  (CVE-2026-145930) is checked against whether the tls module can load.
 - setup (#416): `--known-source IP/CIDR` adds to `[ssh_gate] known_sources`.
   That list stays host-only: neither the gate nor signed policies can change
   it (a stolen console key must not be able to silence its own use).

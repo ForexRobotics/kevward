@@ -145,11 +145,13 @@ def check_kernel_module(name: str, proc: str = "/proc/modules",
         except OSError:
             continue
     if loaded:
-        return _cond(f"kernel module {name} loaded", "yes",
+        return _cond(f"kernel module {name} can load", "yes",
                      "loaded" + (f" (despite {', '.join(blocked)})" if blocked else ""))
-    return _cond(f"kernel module {name} loaded", "no",
-                 "not loaded" + (f"; blocked by {', '.join(sorted(set(blocked)))}"
-                                 if blocked else ""))
+    if blocked:
+        return _cond(f"kernel module {name} can load", "no",
+                     f"not loaded; blocked by {', '.join(sorted(set(blocked)))}")
+    return _cond(f"kernel module {name} can load", "unknown",
+                 "not loaded now, but nothing stops it from loading on demand")
 
 
 CHECKS: dict[str, Callable[[], dict]] = {
@@ -287,6 +289,8 @@ def _pkg_entry(pkg, src, inst, fixed, fixed_by, h: Host) -> dict:
          "fixed_by": fixed_by, "origin": _origin(pkg, inst, h), "update_available": avail}
     if (pkg, inst) in h.retired:
         e["update_blocked"] = f"repository frozen ({_clean(h.retired[(pkg, inst)], 80)})"
+        if "deb.sury.org" in inst:     # the move that unblocks it (#416)
+            e["remediation"] = "apt.repo.ondrej-php-to-sury"
     elif fixed and not avail:
         e["update_blocked"] = "no build with the fix in the configured repositories"
     return e
@@ -294,10 +298,11 @@ def _pkg_entry(pkg, src, inst, fixed, fixed_by, h: Host) -> dict:
 
 def check_one(cve: str, h: Host, data: dict | None, data_age: str | None) -> dict:
     from .integrations.cve_rules import RULES
+    from .remediate import for_cve
 
     out = {"id": cve, "verdict": "unknown", "summary": "", "packages": [],
            "conditions": [], "kev": cve in h.kev, "fixed_at": None,
-           "data_age": data_age, "note": ""}
+           "data_age": data_age, "note": "", "remediations": for_cve(cve)}
     rule = RULES.get(cve)
     if rule:
         out["summary"] = _clean(rule.get("summary"))

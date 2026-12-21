@@ -278,3 +278,15 @@ def test_sury_php_upgrade_is_security_via_cve_table():
     php_releases.classify(ch, fetch=lambda b: None)      # php.net unreachable
     assert ch[0]["security"] is True and "CVE-2026-151113" in ch[0]["security_why"]
     assert ch[1]["security"] is False and "security_unchecked" in ch[1]
+
+
+def test_treatment_next_and_cves(tmp_path):
+    h, _ = host(tmp_path)
+    ids = {r["id"]: r for r in rm.op_list(h)["remediations"]}
+    assert ids["apt.repo.ondrej-php-to-sury"]["treatment"] == "prepare"
+    assert ids["apt.repo.ondrej-php-to-sury"]["next"] == "apply"
+    assert ids["apt.remove.unused-mod-php"]["treatment"] == "avoid"
+    assert ids["kernel.mitigate.tls-module"]["treatment"] == "reduce"
+    assert rm.for_cve("CVE-2026-145930") == ["kernel.mitigate.tls-module"]
+    assert rm.for_cve("CVE-2026-151113") == ["apt.remove.unused-mod-php"]
+    assert rm.dry_run("kernel.mitigate.tls-module", h)["treatment"] == "reduce"

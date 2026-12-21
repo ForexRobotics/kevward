@@ -46,6 +46,12 @@ RULES: dict[str, dict] = {
         "conditions": ["php_opcache_jit"],
         "summary": "PHP OPcache JIT memory corruption",
     },
+    # Dirty Wrap: Linux kernel TLS (#416). Ubuntu's data gives the fix; the
+    # condition is whether the tls module can load (kernel.mitigate.tls-module).
+    "CVE-2026-145930": {
+        "product": "linux", "fixed": {}, "conditions": ["kernel_module_tls"],
+        "summary": "Linux kernel TLS (tls module) flaw known as Dirty Wrap",
+    },
     "CVE-2026-128988": {
         "product": "php", "fixed": _PHP_2026_12_17, "conditions": [],
         "summary": "PHP escaping flaw fixed in the 2026-12-17 security releases",
