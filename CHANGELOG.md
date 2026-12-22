@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- remediate (#428): answers carry `reason_code` / `reason_args` next to the
+  English `reason`, and `plan.reboot` is `{need, why_code, why_args, text}`,
+  so the console can show them in Japanese. `kernel module.block` (the tls
+  mitigation) also unloads the module right away when nothing uses it
+  (`modprobe -r`, shown in the dry run); then no reboot is needed. If it
+  cannot be unloaded the reboot stays recommended with the reason code. Undo
+  still only removes the file.
 - Rules (#421): mitigation rules as data — `schemas/rule.schema.json` and
   `kevward.rules` (validate / load / applies_here / to_remediation). A rule
   can only name a known primitive with arguments its schema allows; anything

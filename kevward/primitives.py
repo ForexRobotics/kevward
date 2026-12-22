@@ -27,12 +27,14 @@ from .remediate import (
     SUPPORTED_CODENAMES,
     Host,
     RemediateError,
+    Why,
     _apt_ok,
     _backup,
     _read,
     _write,
     ktls_users,
     ppa_files,
+    reboot,
     removal_set,
     sury_files,
 )
@@ -126,11 +128,13 @@ class Primitive:
 class RepoMigrate(Primitive):
     def check(self, h, args):
         if h.codename not in SUPPORTED_CODENAMES:
-            return False, f"Ubuntu {h.codename or '?'} is not supported (jammy, noble)"
+            return False, Why("unsupported_release", f"Ubuntu {h.codename or '?'} is not supported "
+                               "(jammy, noble)", codename=h.codename or None)
         if not ppa_files(h):
-            return False, "no ondrej/php PPA entry in the apt sources"
-        return True, "ondrej/php PPA entry in " + ", ".join(
-            os.path.relpath(f, h.root) for f in ppa_files(h))
+            return False, Why("no_ppa_entry", "no ondrej/php PPA entry in the apt sources")
+        files = ["/" + os.path.relpath(f, h.root) for f in ppa_files(h)]
+        return True, Why("ppa_entry_found", "ondrej/php PPA entry in " + ", ".join(files),
+                         files=files)
 
     def plan(self, h, args):
         files = [os.path.relpath(f, h.root) for f in ppa_files(h)]
@@ -205,21 +209,28 @@ class RemoveUnusedModule(Primitive):
 
         pkgs = self.pkgs(h, args)
         if not pkgs:
-            return False, f"no libapache2-mod-{args['module']} package installed"
+            return False, Why("no_module_package", f"no libapache2-mod-{args['module']} package "
+                             "installed", module=args["module"])
         active, enabled = h.unit("apache2")
         if active == "active" or enabled == "enabled":
-            return False, (f"apache2 is {active} / {enabled}: mod_{args['module']} may be "
-                           "in use")
+            return False, Why("apache_may_use_module", f"apache2 is {active} / {enabled}: "
+                              f"mod_{args['module']} may be in use", module=args["module"],
+                              active=active, enabled=enabled)
         if glob.glob(h.path(f"/etc/apache2/mods-enabled/{args['module']}*.load")):
-            return False, f"{args['module']} is enabled in apache2 mods-enabled"
+            return False, Why("module_enabled_in_apache", f"{args['module']} is enabled in apache2 "
+                              "mods-enabled", module=args["module"])
         gone = removal_set(h, pkgs)
         if gone is None:
-            return False, "apt-get -s remove failed"
+            return False, Why("apt_simulation_failed", "apt-get -s remove failed")
         rx = _APACHE_MODS[args["module"]]
         extra = [p for p in gone if not rx.match(p)]
         if extra:
-            return False, "removing would also remove: " + ", ".join(extra[:8])
-        return True, f"{', '.join(pkgs)} installed; apache2 {active} / {enabled}"
+            return False, Why("would_remove_more",
+                              "removing would also remove: " + ", ".join(extra[:8]),
+                              packages=extra[:8])
+        return True, Why("unused_module_installed",
+                         f"{', '.join(pkgs)} installed; apache2 {active} / {enabled}",
+                         packages=pkgs, active=active, enabled=enabled)
 
     def plan(self, h, args):
         pkgs = self.pkgs(h, args)
@@ -280,37 +291,67 @@ class ModuleBlock(Primitive):
     def check(self, h, args):
         m = args["module"]
         if self.line(args) in _read(self.conf(h, args)):
-            return False, f"/etc/modprobe.d/kevward-{m}.conf already blocks {m}"
+            return False, Why("already_blocked",
+                              f"/etc/modprobe.d/kevward-{m}.conf already blocks {m}", module=m)
         if m == "tls":
             users = ktls_users(h)
             if users:
-                return False, "nginx uses kernel TLS (KTLS) in " + ", ".join(users[:4])
+                return False, Why("nginx_ktls_in_use", "nginx uses kernel TLS (KTLS) in "
+                                  + ", ".join(users[:4]), files=users[:4])
         loaded, refs = module_state(h, m)
         if refs:
-            return False, f"{m} is loaded and in use ({refs} user(s))"
-        return True, f"{m} is " + ("loaded but unused" if loaded else "not loaded") + \
-            ("; nothing uses kernel TLS" if m == "tls" else "")
+            return False, Why("module_in_use", f"{m} is loaded and in use ({refs} user(s))",
+                              module=m, refs=refs)
+        if loaded:
+            return True, Why("module_loaded_unused", f"{m} is loaded but unused"
+                             + ("; nothing uses kernel TLS" if m == "tls" else ""), module=m)
+        return True, Why("module_not_loaded", f"{m} is not loaded"
+                         + ("; nothing uses kernel TLS" if m == "tls" else ""), module=m)
 
     def plan(self, h, args):
-        loaded, _ = module_state(h, args["module"])
-        return {"commands": [f"write /etc/modprobe.d/kevward-{args['module']}.conf: "
-                             f"{self.line(args)}"],
-                "files_changed": [f"/etc/modprobe.d/kevward-{args['module']}.conf"],
+        m = args["module"]
+        loaded, _ = module_state(h, m)
+        cmds = [f"write /etc/modprobe.d/kevward-{m}.conf: {self.line(args)}"]
+        if loaded:     # #428: unload it now when nothing uses it
+            cmds.append(f"modprobe -r {m}")
+        return {"commands": cmds,
+                "files_changed": [f"/etc/modprobe.d/kevward-{m}.conf"],
                 "packages_in": [], "packages_out": [], "restarts": [],
-                "reboot": (f"recommended: {args['module']} is loaded now" if loaded
-                           else None)}
+                "reboot": reboot("no", "module_unloaded_now" if loaded else None,
+                                 text=(f"not needed: {m} is unloaded now" if loaded
+                                       else "not needed"), module=m)}
 
     def apply(self, h, args):
+        m = args["module"]
         _write(self.conf(h, args), f"# written by kevward ({self.key}, #420); remove this "
                                    f"file to undo\n{self.line(args)}\n")
-        loaded, _ = module_state(h, args["module"])
-        return {"file": f"/etc/modprobe.d/kevward-{args['module']}.conf",
-                "reboot_recommended": loaded}
+        loaded, refs = module_state(h, m)
+        unloaded, why = False, None
+        if loaded and not refs:
+            r = h.run(["modprobe", "-r", m], timeout=60)
+            unloaded = r.rc == 0 and not module_state(h, m)[0]
+            if not unloaded:
+                why = "module_busy" if "in use" in (r.err or r.out or "").lower() \
+                    else "unload_failed"
+        elif loaded:
+            why = "module_in_use"
+        still = module_state(h, m)[0]
+        return {"file": f"/etc/modprobe.d/kevward-{m}.conf", "unloaded": unloaded,
+                "loaded": still, "reboot_recommended": still,
+                "reboot": (reboot("recommended", why or "module_loaded",
+                                  text=f"recommended: {m} is still loaded", module=m)
+                           if still else reboot("no", text="not needed"))}
 
     def verify(self, h, args):
+        m = args["module"]
         ok = self.line(args) in _read(self.conf(h, args))
-        return ok, (f"/etc/modprobe.d/kevward-{args['module']}.conf blocks "
-                    f"{args['module']}" if ok else "file not written")
+        if not ok:
+            return False, Why("not_written", "file not written", module=m)
+        if module_state(h, m)[0]:
+            return True, Why("blocked_still_loaded", f"/etc/modprobe.d/kevward-{m}.conf "
+                             f"blocks {m}; {m} stays loaded until a reboot", module=m)
+        return True, Why("blocked_and_unloaded", f"/etc/modprobe.d/kevward-{m}.conf blocks "
+                         f"{m}; {m} is not loaded", module=m)
 
     def undo(self, h, args, state):
         try:
@@ -358,10 +399,12 @@ class SysctlSet(Primitive):
     def check(self, h, args):
         cur = self.current(h, args)
         if cur is None:
-            return False, f"{args['key']} does not exist on this kernel"
+            return False, Why("sysctl_missing", f"{args['key']} does not exist on this kernel",
+                              key=args["key"])
         if cur == str(args["value"]) and os.path.isfile(self.conf(h, args)):
-            return False, f"{args['key']} is already {cur} (kevward)"
-        return True, f"{args['key']} is {cur}"
+            return False, Why("sysctl_already_set", f"{args['key']} is already {cur} (kevward)",
+                              key=args["key"], value=cur)
+        return True, Why("sysctl_current", f"{args['key']} is {cur}", key=args["key"], value=cur)
 
     def plan(self, h, args):
         return {"commands": [f"sysctl -w {args['key']}={args['value']}"],
@@ -412,10 +455,13 @@ class ServiceStop(Primitive):
     def check(self, h, args):
         active, enabled = h.unit(self.unit(args))
         if enabled in ("masked", "masked-runtime"):
-            return False, f"{self.unit(args)} is already masked"
+            return False, Why("service_masked", f"{self.unit(args)} is already masked",
+                              service=self.unit(args))
         if active in ("unknown", "") and enabled in ("unknown", "", "not-found"):
-            return False, f"{self.unit(args)} does not exist"
-        return True, f"{self.unit(args)} is {active} / {enabled}"
+            return False, Why("service_missing", f"{self.unit(args)} does not exist",
+                              service=self.unit(args))
+        return True, Why("service_state", f"{self.unit(args)} is {active} / {enabled}",
+                         service=self.unit(args), active=active, enabled=enabled)
 
     def plan(self, h, args):
         u = self.unit(args)

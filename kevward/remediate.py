@@ -45,6 +45,37 @@ class RemediateError(Exception):
     pass
 
 
+class Why(str):
+    """A reason: English text (logs, unknown codes) plus a stable ``code`` and
+    ``args`` the console translates (#428)."""
+
+    code: str
+    args: dict
+
+    def __new__(cls, code: str, text: str, **args):
+        s = super().__new__(cls, text)
+        s.code, s.args = code, {k: v for k, v in args.items() if v is not None}
+        return s
+
+
+def why_fields(reason) -> dict:
+    """``reason``, ``reason_code``, ``reason_args`` for an answer."""
+    return {"reason": str(reason), "reason_code": getattr(reason, "code", "other"),
+            "reason_args": dict(getattr(reason, "args", {}) or {})}
+
+
+def reboot(need: str, why_code: str | None = None, text: str | None = None, **args) -> dict:
+    """``plan.reboot`` (#428): need "no" | "recommended" | "required"."""
+    out = {"need": need}
+    if why_code:
+        out["why_code"] = why_code
+    if args:
+        out["why_args"] = args
+    if text:
+        out["text"] = text
+    return out
+
+
 # --- the host (paths and commands injectable for tests) ------------------------------
 
 @dataclass
@@ -151,8 +182,9 @@ class Remediation:
         try:
             applies, why = self.check(h)
         except Exception as e:  # noqa: BLE001
-            applies, why = False, f"check failed: {type(e).__name__}"
-        out = {"id": self.id, "title": self.title, "applies": applies, "reason": why,
+            applies, why = False, Why("check_failed", f"check failed: {type(e).__name__}",
+                                      error=type(e).__name__)
+        out = {"id": self.id, "title": self.title, "applies": applies, **why_fields(why),
                "risk": self.risk, "restarts": self.restarts,
                "reversible": self.reversible, "needs": self.needs, "summary": self.summary,
                "treatment": self.treatment or self.prim.treatment, "next": self.next,
@@ -314,12 +346,14 @@ def dry_run(rid: str, h: Host, undo: bool = False) -> dict:
     if undo:
         st = _load_state(h, rid)
         if not r.reversible or st is None:
-            return {"id": rid, "undo": True, "applies": False,
-                    "reason": "nothing to undo (not applied by kevward on this host)"}
-        return {"id": rid, "undo": True, "applies": True, "reason": "applied "
-                f"{st.get('applied_at', '?')} (job {st.get('job_id') or '-'})", "state": st}
+            return {"id": rid, "undo": True, "applies": False, **why_fields(Why(
+                "nothing_to_undo", "nothing to undo (not applied by kevward on this host)"))}
+        return {"id": rid, "undo": True, "applies": True, **why_fields(Why(
+            "applied_by_kevward", f"applied {st.get('applied_at', '?')} "
+            f"(job {st.get('job_id') or '-'})", at=st.get("applied_at"),
+            job_id=st.get("job_id"))), "state": st}
     applies, why = r.check(h)
-    out = {"id": rid, "applies": applies, "reason": why, "reversible": r.reversible,
+    out = {"id": rid, "applies": applies, **why_fields(why), "reversible": r.reversible,
            "risk": r.risk, "treatment": r.treatment or r.prim.treatment, "next": r.next}
     if applies:
         out["plan"] = r.plan(h)

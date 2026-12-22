@@ -152,13 +152,51 @@ def test_tls_module(tmp_path):
     (root / "proc/modules").write_text("tls 151552 0 - Live 0x0\n")
     ok, why = r.check(h)
     assert ok and "loaded but unused" in why
-    assert r.plan(h)["reboot"] == "recommended: tls is loaded now"
+    assert why.code == "module_loaded_unused" and why.args == {"module": "tls"}
+    plan = r.plan(h)
+    assert "modprobe -r tls" in plan["commands"]
+    assert plan["reboot"]["need"] == "no"
+
+    def run(argv, timeout=None):                    # #428: unload when unused
+        h.runner.calls.append(argv)
+        if argv[:2] == ["modprobe", "-r"]:
+            (root / "proc/modules").write_text("")
+        return SimpleNamespace(rc=0, out="", err="")
+    h.runner = run
+    h.runner.calls = []
     res = rm.execute(r.id, h, now=NOW)
     conf = root / "etc/modprobe.d/kevward-tls.conf"
-    assert "install tls /bin/false" in conf.read_text() and res["done"]["reboot_recommended"]
-    assert r.check(h)[0] is False
+    assert "install tls /bin/false" in conf.read_text()
+    assert res["done"]["unloaded"] is True and res["done"]["reboot"]["need"] == "no"
+    assert res["verify"].endswith("tls is not loaded")
+    assert r.check(h)[1].code == "already_blocked"
     rm.execute(r.id, h, undo=True)
     assert not conf.exists()
+    assert not any(c[0] == "modprobe" and "-r" not in c for c in h.runner.calls)
+
+
+def test_tls_unload_busy_recommends_reboot(tmp_path):
+    h, root = host(tmp_path)
+    (root / "proc/modules").write_text("tls 151552 0 - Live 0x0\n")
+    h.runner = Runner({"modprobe -r": lambda a: SimpleNamespace(
+        rc=1, out="", err="modprobe: FATAL: Module tls is in use.")})
+    res = rm.execute("kernel.mitigate.tls-module", h, now=NOW)
+    assert res["verified"] is True and res["done"]["unloaded"] is False
+    assert res["done"]["reboot"] == {"need": "recommended", "why_code": "module_busy",
+                                     "why_args": {"module": "tls"},
+                                     "text": "recommended: tls is still loaded"}
+
+
+def test_reason_codes_in_list_and_dry_run(tmp_path):
+    h, _ = host(tmp_path)
+    ids = {r["id"]: r for r in rm.op_list(h)["remediations"]}
+    assert ids["apt.repo.ondrej-php-to-sury"]["reason_code"] == "no_ppa_entry"
+    assert ids["kernel.mitigate.tls-module"]["reason_code"] == "module_not_loaded"
+    assert ids["kernel.mitigate.tls-module"]["reason_args"] == {"module": "tls"}
+    d = rm.dry_run("apt.remove.unused-mod-php", h)
+    assert d["reason_code"] == "no_module_package" and d["reason_args"] == {"module": "php"}
+    u = rm.dry_run("kernel.mitigate.tls-module", h, undo=True)
+    assert u["reason_code"] == "nothing_to_undo"
 
 
 def test_tls_refused_when_used(tmp_path):

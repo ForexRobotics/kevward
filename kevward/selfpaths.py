@@ -20,9 +20,10 @@ from pathlib import Path
 #: fails when the code runs a program that is not listed here.
 COMMANDS = (
     "apache2ctl", "apk", "apt-cache", "apt-config", "apt-get", "busctl", "composer", "doveconf",
-    "dpkg", "dpkg-query", "fail2ban-client", "getcap", "ip", "logwatch", "named-checkconf",
-    "nft", "nginx", "node", "npm", "php", "postconf", "pro", "shutdown", "snap", "ss", "sshd",
-    "sysctl", "systemctl", "systemd-run", "testparm", "ufw", "uname", "visudo", "wp",
+    "dpkg", "dpkg-query", "fail2ban-client", "getcap", "ip", "logwatch", "modprobe",
+    "named-checkconf", "nft", "nginx", "node", "npm", "php", "postconf", "pro", "shutdown",
+    "snap", "ss", "sshd", "sysctl", "systemctl", "systemd-run", "testparm", "ufw", "uname",
+    "visudo", "wp",
 )
 _PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
