@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- remediate (#428): answers carry `reason_code` / `reason_args` next to the
+  English `reason`, and `plan.reboot` is `{need, why_code, why_args, text}`,
+  so the console can show them in Japanese. `kernel module.block` (the tls
+  mitigation) also unloads the module right away when nothing uses it
+  (`modprobe -r`, shown in the dry run); then no reboot is needed. If it
+  cannot be unloaded the reboot stays recommended with the reason code. Undo
+  still only removes the file.
+- Rules (#421): mitigation rules as data — `schemas/rule.schema.json` and
+  `kevward.rules` (validate / load / applies_here / to_remediation). A rule
+  can only name a known primitive with arguments its schema allows; anything
+  else is dropped and reported. Not wired to any source yet: rules will come
+  only from verified, signed bundles (#422).
+- remediate (#420): fixes are now **primitives declared per plugin** with
+  bounded, typed arguments — `kernel` `module.block` (an allowlist of
+  rarely-needed modules) and `sysctl.set` (an allowlist of hardening keys and
+  values), `apache` `package.remove-unused-module`, `apt_base`
+  `repo.migrate`, `common` `service.stop` (never ssh, systemd, kevward,
+  truthgate …). Each has check, plan, apply, verify, a **health check**
+  (a failed one fails the job, undo offered) and undo. The three 0.38.0
+  fixes are the same ids, now primitive + args; `remediate.list` also
+  returns the primitive catalogue (the building blocks rules may use, #421).
 - Report / cve.check (#419): mitigation text others published — Ubuntu's
   per-CVE `mitigation` field and CISA KEV's required action — is shown with
   the KEV matches and in `cve.check` (`published_mitigations`), labelled as

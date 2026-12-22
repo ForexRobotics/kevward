@@ -39,12 +39,41 @@ _PPA = re.compile(r"^\s*(deb|deb-src|URIs:)\b.*ppa\.launchpad(?:content)?\.net/o
                   re.IGNORECASE)
 _SURY = re.compile(r"packages\.sury\.org/php", re.IGNORECASE)
 _MOD_PHP = re.compile(r"^libapache2-mod-php(\d+\.\d+)?$")
-TLS_CONF = "kevward-tls.conf"
-TLS_LINE = "install tls /bin/false"
 
 
 class RemediateError(Exception):
     pass
+
+
+class Why(str):
+    """A reason: English text (logs, unknown codes) plus a stable ``code`` and
+    ``args`` the console translates (#428)."""
+
+    code: str
+    args: dict
+
+    def __new__(cls, code: str, text: str, **args):
+        s = super().__new__(cls, text)
+        s.code, s.args = code, {k: v for k, v in args.items() if v is not None}
+        return s
+
+
+def why_fields(reason) -> dict:
+    """``reason``, ``reason_code``, ``reason_args`` for an answer."""
+    return {"reason": str(reason), "reason_code": getattr(reason, "code", "other"),
+            "reason_args": dict(getattr(reason, "args", {}) or {})}
+
+
+def reboot(need: str, why_code: str | None = None, text: str | None = None, **args) -> dict:
+    """``plan.reboot`` (#428): need "no" | "recommended" | "required"."""
+    out = {"need": need}
+    if why_code:
+        out["why_code"] = why_code
+    if args:
+        out["why_args"] = args
+    if text:
+        out["text"] = text
+    return out
 
 
 # --- the host (paths and commands injectable for tests) ------------------------------
@@ -96,45 +125,75 @@ def load_host() -> Host:
 
 @dataclass
 class Remediation:
+    """A named fix = one plugin primitive with fixed arguments (#420). The
+    primitive does the work; the remediation says when to offer it (CVEs,
+    treatment) and keeps its own undo state."""
     id: str
     title: str
     risk: str
-    reversible: bool
     summary: str
-    restarts: list[str] = field(default_factory=list)
+    plugin: str = ""
+    primitive: str = ""
+    args: dict = field(default_factory=dict)
     needs: str = "operate"
     # How the console's risk register counts it (#416): "avoid" removes the
     # exposure, "reduce" mitigates it, "prepare" changes nothing by itself
     # but lets the next step (``next``) bring the fix.
-    treatment: str = "reduce"
+    treatment: str | None = None
     next: str | None = None
     cves: list[str] = field(default_factory=list)   # CVEs this fix answers
+    source: str | None = None     # where a rule came from (rule-based fixes, #423)
+
+    @property
+    def prim(self):
+        from .primitives import get_primitive
+
+        return get_primitive(self.plugin, self.primitive)
+
+    @property
+    def reversible(self) -> bool:
+        return self.prim.reversible
+
+    @property
+    def restarts(self) -> list[str]:
+        return list(self.prim.restarts)
 
     def check(self, h: Host) -> tuple[bool, str]:
-        raise NotImplementedError
+        return self.prim.check(h, self.args)
 
     def plan(self, h: Host) -> dict:
-        raise NotImplementedError
+        return self.prim.plan(h, self.args)
 
     def apply(self, h: Host) -> dict:
-        raise NotImplementedError
+        return self.prim.apply(h, self.args)
 
     def verify(self, h: Host) -> tuple[bool, str]:
-        raise NotImplementedError
+        return self.prim.verify(h, self.args)
+
+    def health(self, h: Host) -> tuple[bool, str]:
+        return self.prim.health(h, self.args)
 
     def undo(self, h: Host, state: dict) -> dict:
-        raise RemediateError(f"{self.id} cannot be undone")
+        if not self.reversible:
+            raise RemediateError(f"{self.id} cannot be undone")
+        return self.prim.undo(h, self.args, state)
 
     def describe(self, h: Host) -> dict:
         try:
             applies, why = self.check(h)
         except Exception as e:  # noqa: BLE001
-            applies, why = False, f"check failed: {type(e).__name__}"
-        return {"id": self.id, "title": self.title, "applies": applies, "reason": why,
-                "risk": self.risk, "restarts": list(self.restarts),
-                "reversible": self.reversible, "needs": self.needs, "summary": self.summary,
-                "treatment": self.treatment, "next": self.next, "cves": list(self.cves),
-                "applied": _load_state(h, self.id) is not None}
+            applies, why = False, Why("check_failed", f"check failed: {type(e).__name__}",
+                                      error=type(e).__name__)
+        out = {"id": self.id, "title": self.title, "applies": applies, **why_fields(why),
+               "risk": self.risk, "restarts": self.restarts,
+               "reversible": self.reversible, "needs": self.needs, "summary": self.summary,
+               "treatment": self.treatment or self.prim.treatment, "next": self.next,
+               "cves": list(self.cves), "plugin": self.plugin,
+               "primitive": self.primitive, "args": dict(self.args),
+               "applied": _load_state(h, self.id) is not None}
+        if self.source:
+            out["source"] = self.source
+        return out
 
 
 def _apt_ok(r) -> None:
@@ -173,67 +232,7 @@ def sury_files(h: Host) -> list[str]:
                    for line in _read(f).splitlines())]
 
 
-class OndrejToSury(Remediation):
-    def check(self, h):
-        if h.codename not in SUPPORTED_CODENAMES:
-            return False, f"Ubuntu {h.codename or '?'} is not supported (jammy, noble)"
-        if not ppa_files(h):
-            return False, "no ondrej/php PPA entry in the apt sources"
-        return True, "ondrej/php PPA entry in " + ", ".join(
-            os.path.relpath(f, h.root) for f in ppa_files(h))
-
-    def plan(self, h):
-        files = [os.path.relpath(f, h.root) for f in ppa_files(h)]
-        return {"commands": ["apt-get install -y debsuryorg-repository-php",
-                             *[f"disable the PPA entry in /{f}" for f in files],
-                             "apt-get update"],
-                "files_changed": ["/" + f for f in files],
-                "packages_in": ["debsuryorg-repository-php"], "packages_out": [],
-                "restarts": []}
-
-    def apply(self, h):
-        # The package comes from the PPA itself, signed by the key apt already trusts.
-        _apt_ok(h.run([*_APT_ENV, "apt-get", "install", "-y", "debsuryorg-repository-php"]))
-        backups = []
-        for f in ppa_files(h):
-            text = _read(f)
-            bak = _backup(h, self.id, f)
-            backups.append({"path": f, "backup": bak})
-            if f.endswith(".list") and os.path.basename(f) != "sources.list" and \
-                    all(_PPA.match(line) or not line.strip() or line.lstrip().startswith("#")
-                        for line in text.splitlines()):
-                os.remove(f)
-            elif f.endswith(".sources"):
-                os.remove(f)
-            else:
-                _write(f, "\n".join(("# disabled by kevward (#416): " + line)
-                                    if _PPA.match(line) else line
-                                    for line in text.splitlines()) + "\n")
-        _apt_ok(h.run([*_APT_ENV, "apt-get", "update"], timeout=600))
-        return {"backups": backups, "installed": ["debsuryorg-repository-php"]}
-
-    def verify(self, h):
-        if ppa_files(h):
-            return False, "an ondrej/php PPA entry is still active"
-        if not sury_files(h):
-            return False, "no packages.sury.org/php entry after installing " \
-                          "debsuryorg-repository-php"
-        return True, "apt now uses " + ", ".join(
-            "/" + os.path.relpath(f, h.root) for f in sury_files(h))
-
-    def undo(self, h, state):
-        for b in state.get("backups") or []:
-            shutil.copy2(b["backup"], b["path"])
-        _apt_ok(h.run([*_APT_ENV, "apt-get", "remove", "-y", "debsuryorg-repository-php"]))
-        _apt_ok(h.run([*_APT_ENV, "apt-get", "update"], timeout=600))
-        return {"restored": [b["path"] for b in state.get("backups") or []]}
-
-
 # --- 2. unused libapache2-mod-php* ------------------------------------------------------------
-
-def mod_php_pkgs(h: Host) -> list[str]:
-    return sorted(p for p in h.pkgs() if _MOD_PHP.match(p))
-
 
 def removal_set(h: Host, pkgs: list[str]) -> list[str] | None:
     r = h.run(["apt-get", "-s", "remove", *pkgs], timeout=120)
@@ -242,62 +241,7 @@ def removal_set(h: Host, pkgs: list[str]) -> list[str] | None:
     return sorted({m.group(1) for m in re.finditer(r"^Remv (\S+)", r.out or "", re.M)})
 
 
-class UnusedModPhp(Remediation):
-    def check(self, h):
-        pkgs = mod_php_pkgs(h)
-        if not pkgs:
-            return False, "no libapache2-mod-php package installed"
-        active, enabled = h.unit("apache2")
-        if active == "active" or enabled == "enabled":
-            return False, f"apache2 is {active} / {enabled}: mod_php may be in use"
-        loads = glob.glob(h.path("/etc/apache2/mods-enabled/php*.load"))
-        if loads:
-            return False, "php is enabled in apache2 mods-enabled"
-        gone = removal_set(h, pkgs)
-        if gone is None:
-            return False, "apt-get -s remove failed"
-        extra = [p for p in gone if not _MOD_PHP.match(p)]
-        if extra:
-            return False, "removing would also remove: " + ", ".join(extra[:8])
-        return True, f"{', '.join(pkgs)} installed; apache2 {active} / {enabled}"
-
-    def plan(self, h):
-        pkgs = mod_php_pkgs(h)
-        return {"commands": ["apt-get remove -y " + " ".join(pkgs)], "files_changed": [],
-                "packages_in": [], "packages_out": removal_set(h, pkgs) or pkgs,
-                "restarts": []}
-
-    def apply(self, h):
-        pkgs = mod_php_pkgs(h)
-        vers = {p: h.pkgs()[p] for p in pkgs}
-        _apt_ok(h.run([*_APT_ENV, "apt-get", "remove", "-y", *pkgs]))
-        h.installed = None
-        return {"removed": vers}
-
-    def verify(self, h):
-        left = mod_php_pkgs(h)
-        return (not left, "removed" if not left else "still installed: " + ", ".join(left))
-
-    def undo(self, h, state):
-        pkgs = sorted(state.get("removed") or {})
-        if pkgs:
-            _apt_ok(h.run([*_APT_ENV, "apt-get", "install", "-y", *pkgs]))
-        return {"reinstalled": pkgs}
-
-
 # --- 3. Dirty Wrap: keep the tls module from loading --------------------------------------
-
-def tls_state(h: Host) -> tuple[bool, int]:
-    try:
-        with open(h.path("/proc/modules")) as fh:
-            for line in fh:
-                w = line.split()
-                if w and w[0] == "tls":
-                    return True, int(w[2]) if len(w) > 2 and w[2].isdigit() else 0
-    except OSError:
-        pass
-    return False, 0
-
 
 def ktls_users(h: Host) -> list[str]:
     hits = []
@@ -308,70 +252,32 @@ def ktls_users(h: Host) -> list[str]:
     return hits
 
 
-class TlsModule(Remediation):
-    def conf(self, h):
-        return h.path(f"/etc/modprobe.d/{TLS_CONF}")
-
-    def check(self, h):
-        if TLS_LINE in _read(self.conf(h)):
-            return False, f"/etc/modprobe.d/{TLS_CONF} already blocks tls"
-        users = ktls_users(h)
-        if users:
-            return False, "nginx uses kernel TLS (KTLS) in " + ", ".join(users[:4])
-        loaded, refs = tls_state(h)
-        if refs:
-            return False, f"tls is loaded and in use ({refs} user(s))"
-        return True, "tls is " + ("loaded but unused" if loaded else "not loaded") + \
-            "; nothing uses kernel TLS"
-
-    def plan(self, h):
-        loaded, _ = tls_state(h)
-        return {"commands": [f"write /etc/modprobe.d/{TLS_CONF}: {TLS_LINE}"],
-                "files_changed": [f"/etc/modprobe.d/{TLS_CONF}"],
-                "packages_in": [], "packages_out": [], "restarts": [],
-                "reboot": "recommended: tls is loaded now" if loaded else None}
-
-    def apply(self, h):
-        _write(self.conf(h), "# written by kevward remediate kernel.mitigate.tls-module "
-                             "(#416); remove this file to undo\n" + TLS_LINE + "\n")
-        loaded, _ = tls_state(h)
-        return {"file": f"/etc/modprobe.d/{TLS_CONF}", "reboot_recommended": loaded}
-
-    def verify(self, h):
-        ok = TLS_LINE in _read(self.conf(h))
-        return ok, (f"/etc/modprobe.d/{TLS_CONF} blocks tls" if ok else "file not written")
-
-    def undo(self, h, state):
-        try:
-            os.remove(self.conf(h))
-        except FileNotFoundError:
-            pass
-        return {"removed": f"/etc/modprobe.d/{TLS_CONF}"}
-
-
 REMEDIATIONS: dict[str, Remediation] = {r.id: r for r in (
-    OndrejToSury(
+    Remediation(
         id="apt.repo.ondrej-php-to-sury",
         title="Move PHP from the frozen ondrej/php PPA to packages.sury.org",
-        risk="low", reversible=True, treatment="prepare", next="apply",
+        risk="low", plugin="apt_base", primitive="repo.migrate",
+        args={"migration": "ondrej-php-to-sury"}, treatment="prepare", next="apply",
         summary="Installs debsuryorg-repository-php (from the PPA, signed by the key apt "
                 "already trusts), disables the PPA entry, runs apt update. No package is "
                 "removed or downgraded; apply the PHP updates afterwards."),
-    UnusedModPhp(
+    Remediation(
         id="apt.remove.unused-mod-php",
         title="Remove the unused Apache PHP module (libapache2-mod-php*)",
-        risk="low", reversible=True, treatment="avoid",
+        risk="low", plugin="apache", primitive="package.remove-unused-module",
+        args={"module": "php"}, treatment="avoid",
         cves=["CVE-2026-151113", "CVE-2026-150630"],
         summary="apache2 is stopped and disabled and has no php module enabled; removes "
                 "libapache2-mod-php* only (refused if apt would remove anything else). "
                 "Undo reinstalls them."),
-    TlsModule(
+    Remediation(
         id="kernel.mitigate.tls-module",
         title="Keep the kernel tls module from loading (Dirty Wrap mitigation)",
-        risk="low", reversible=True, treatment="reduce", cves=["CVE-2026-145930"],
-        summary=f"Writes /etc/modprobe.d/{TLS_CONF} with '{TLS_LINE}'. Refused when "
-                "nginx uses kernel TLS or tls is in use. A loaded module stays until the "
-                "next reboot."),
+        risk="low", plugin="kernel", primitive="module.block", args={"module": "tls"},
+        treatment="reduce", cves=["CVE-2026-145930"],
+        summary="Writes /etc/modprobe.d/kevward-tls.conf with 'install tls /bin/false'. "
+                "Refused when nginx uses kernel TLS or tls is in use. A loaded module "
+                "stays until the next reboot."),
 )}
 
 
@@ -427,22 +333,28 @@ def get(rid) -> Remediation:
 
 
 def op_list(h: Host | None = None) -> dict:
+    from .primitives import catalog
+
     h = h or load_host()
-    return {"remediations": [r.describe(h) for r in REMEDIATIONS.values()]}
+    return {"remediations": [r.describe(h) for r in REMEDIATIONS.values()],
+            "primitives": catalog()}
 
 
 def dry_run(rid: str, h: Host, undo: bool = False) -> dict:
     r = get(rid)
+    r.prim.validate(r.args)
     if undo:
         st = _load_state(h, rid)
         if not r.reversible or st is None:
-            return {"id": rid, "undo": True, "applies": False,
-                    "reason": "nothing to undo (not applied by kevward on this host)"}
-        return {"id": rid, "undo": True, "applies": True, "reason": "applied "
-                f"{st.get('applied_at', '?')} (job {st.get('job_id') or '-'})", "state": st}
+            return {"id": rid, "undo": True, "applies": False, **why_fields(Why(
+                "nothing_to_undo", "nothing to undo (not applied by kevward on this host)"))}
+        return {"id": rid, "undo": True, "applies": True, **why_fields(Why(
+            "applied_by_kevward", f"applied {st.get('applied_at', '?')} "
+            f"(job {st.get('job_id') or '-'})", at=st.get("applied_at"),
+            job_id=st.get("job_id"))), "state": st}
     applies, why = r.check(h)
-    out = {"id": rid, "applies": applies, "reason": why, "reversible": r.reversible,
-           "risk": r.risk, "treatment": r.treatment, "next": r.next}
+    out = {"id": rid, "applies": applies, **why_fields(why), "reversible": r.reversible,
+           "risk": r.risk, "treatment": r.treatment or r.prim.treatment, "next": r.next}
     if applies:
         out["plan"] = r.plan(h)
     return out
@@ -453,6 +365,7 @@ def execute(rid: str, h: Host, *, undo: bool = False, job_id: str | None = None,
     """Check → apply → verify (or undo). Returns the job result; raises
     RemediateError when it did not apply."""
     r = get(rid)
+    r.prim.validate(r.args)
     now = now or datetime.now(timezone.utc)
     if undo:
         st = _load_state(h, rid)
@@ -470,11 +383,16 @@ def execute(rid: str, h: Host, *, undo: bool = False, job_id: str | None = None,
                          "job_id": job_id, **done})
     h.installed = None
     ok, detail = r.verify(h)
+    healthy, hdetail = r.health(h) if ok else (None, "not checked")
     res = {"id": rid, "plan": plan, "done": done, "verified": ok, "verify": detail,
-           "reversible": r.reversible, "treatment": r.treatment, "next": r.next}
+           "healthy": healthy, "health": hdetail, "reversible": r.reversible,
+           "treatment": r.treatment or r.prim.treatment, "next": r.next}
     if not ok:
         res["undo_available"] = r.reversible
         raise RemediateError(f"verification failed: {detail}", res)
+    if not healthy:
+        res["undo_available"] = r.reversible
+        raise RemediateError(f"health check failed: {hdetail}", res)
     return res
 
 
