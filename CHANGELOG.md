@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Report / cve.check (#419): mitigation text others published — Ubuntu's
+  per-CVE `mitigation` field and CISA KEV's required action — is shown with
+  the KEV matches and in `cve.check` (`published_mitigations`), labelled as
+  published text. Display only: cleaned, capped, escaped, never executed.
+
 ## 0.38.0
 
 - ssh-gate (#416): `remediate.list` (read) and `remediate.apply` (operate) —

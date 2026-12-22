@@ -704,6 +704,15 @@ def render(result: RunResult, lang: str | None = None) -> str:
                  else "why")
         return f"<br><small>{lead}: {_esc(r)}</small>"
 
+    def _published(m: dict) -> str:
+        """Published mitigation text (#419): display only, escaped, never run."""
+        if m.get("applicability") not in ("applicable", "possible", "unchecked", None):
+            return ""
+        names = {"ubuntu": "Ubuntu", "cisa_kev": "CISA KEV"}
+        return "".join(
+            f"<br><small>{t('published mitigation ({src}, as published)', src=names.get(p.get('source'), _esc(p.get('source'))))}: {_esc(p.get('text'))}</small>"  # noqa: E501
+            for p in (m.get("published_mitigations") or []) if p.get("text"))
+
     def _trend_row(m: dict) -> str:
         rw = " \U0001F512" if m.get("ransomware") else ""
         status_cell = ""
@@ -714,7 +723,7 @@ def render(result: RunResult, lang: str | None = None) -> str:
             f"<tr><td class='cve'>{_esc(m.get('cve'))}{rw}</td>"
             f"{status_cell}"
             f"<td>{_esc(m.get('vendor'))}/{_esc(m.get('product'))}</td>"
-            f"<td>{_esc(m.get('name'))}{_na_note(m)}</td>"
+            f"<td>{_esc(m.get('name'))}{_na_note(m)}{_published(m)}</td>"
             f"<td>{_esc(m.get('date_added'))}</td></tr>"
         )
 
