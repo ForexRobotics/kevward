@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.39.0
 
 - remediate (#428): answers carry `reason_code` / `reason_args` next to the
   English `reason`, and `plan.reboot` is `{need, why_code, why_args, text}`,
