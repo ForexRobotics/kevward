@@ -23,6 +23,10 @@
   (a failed one fails the job, undo offered) and undo. The three 0.38.0
   fixes are the same ids, now primitive + args; `remediate.list` also
   returns the primitive catalogue (the building blocks rules may use, #421).
+- Report / cve.check (#419): mitigation text others published — Ubuntu's
+  per-CVE `mitigation` field and CISA KEV's required action — is shown with
+  the KEV matches and in `cve.check` (`published_mitigations`), labelled as
+  published text. Display only: cleaned, capped, escaped, never executed.
 
 ## 0.38.0
 

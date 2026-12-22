@@ -291,6 +291,7 @@ JA: dict[str, str] = {
     "up {up}; ": "稼働 {up}、",
     "TCP sockets: {socks}": "TCP ソケット: {socks}",
     "{n} re-keyed after upgrade {old} → {new}": "{n} 件は更新 {old} → {new} で識別子が変わっただけ",
+    "published mitigation ({src}, as published)": "公開されている緩和策（{src}、原文）",
 }
 
 # German (requested with the console's L10N). Machine-assisted; native
@@ -640,6 +641,7 @@ DE: dict[str, str] = {
     "up {up}; ": "läuft seit {up}; ",
     "TCP sockets: {socks}": "TCP-Sockets: {socks}",
     "{n} re-keyed after upgrade {old} → {new}": "{n} nach dem Update {old} → {new} neu zugeordnet",
+    "published mitigation ({src}, as published)": "veröffentlichte Abhilfe ({src}, Originaltext)",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"ja": JA, "de": DE}

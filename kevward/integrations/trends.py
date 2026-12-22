@@ -43,6 +43,7 @@ class KevEntry:
     date_added: str
     due_date: str
     ransomware: bool
+    required_action: str = ""     # CISA's "required action" text (#419), display only
 
     @classmethod
     def from_raw(cls, d: dict) -> KevEntry:
@@ -54,6 +55,7 @@ class KevEntry:
             date_added=d.get("dateAdded", ""),
             due_date=d.get("dueDate", ""),
             ransomware=(d.get("knownRansomwareCampaignUse", "") or "").lower() == "known",
+            required_action=d.get("requiredAction", "") or "",
         )
 
 
@@ -300,6 +302,13 @@ def matching_trends(
 
     def _match_dict(e: KevEntry) -> dict:
         d = dict(e.__dict__)
+        try:   # published mitigation text, display only (#419)
+            from . import usn as _usn
+
+            d["published_mitigations"] = published_mitigations(
+                _usn.cached_cve(e.cve), e.required_action)
+        except Exception:
+            d["published_mitigations"] = []
         d["applicability"] = labels.get(e.cve, "possible")
         reason = config_na.get(e.cve)
         if reason and d["applicability"] in (
@@ -338,3 +347,26 @@ def matching_trends(
         "cve_cache": cache,
         "matches": [_match_dict(e) for e in hits[:100]],
     }
+
+
+#: Longest published mitigation text kept (#419).
+MITIGATION_TEXT_MAX = 600
+
+
+def _clean_text(s, n: int = MITIGATION_TEXT_MAX) -> str:
+    s = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]+", " ", str(s or ""))
+    s = re.sub(r"[ \t]+", " ", s).strip()
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def published_mitigations(cve_json: dict | None, kev_action: str = "") -> list[dict]:
+    """Mitigation text others published for a CVE: Ubuntu's ``mitigation``
+    field and CISA KEV's ``requiredAction``. DISPLAY ONLY — external text,
+    never executed or turned into a remediation (#419). Pure."""
+    out = []
+    mit = (cve_json or {}).get("mitigation") if isinstance(cve_json, dict) else None
+    if isinstance(mit, str) and mit.strip():
+        out.append({"source": "ubuntu", "text": _clean_text(mit)})
+    if kev_action and kev_action.strip():
+        out.append({"source": "cisa_kev", "text": _clean_text(kev_action)})
+    return out

@@ -174,6 +174,7 @@ class Host:
     candidate: Callable[[str], str | None] | None = None
     retired: dict[tuple[str, str], str] = field(default_factory=dict)   # (pkg, ver)→label
     kev: set[str] = field(default_factory=set)
+    kev_actions: dict[str, str] = field(default_factory=dict)   # CVE → requiredAction
     history: list[dict] = field(default_factory=list)
     checks: dict[str, Callable[[], dict]] = field(default_factory=lambda: dict(CHECKS))
     fetch: Callable[[str], dict | None] | None = None
@@ -201,7 +202,7 @@ def load_host() -> Host:
                 h.retired[pv] = repo["label"] or repo["origin"] or repo["name"]
     except Exception:
         pass
-    h.kev = _kev_ids()
+    h.kev, h.kev_actions = _kev_ids(), _kev_actions()
     try:
         from .apply_history import host_history
 
@@ -228,6 +229,19 @@ def _kev_ids() -> set[str]:
         return {v.get("cveID") for v in raw.get("vulnerabilities", []) if v.get("cveID")}
     except (OSError, ValueError, AttributeError):
         return set()
+
+
+def _kev_actions() -> dict[str, str]:
+    import json
+
+    from .integrations.trends import CACHE
+
+    try:
+        raw = json.loads(CACHE.read_text())
+        return {v["cveID"]: v.get("requiredAction") or ""
+                for v in raw.get("vulnerabilities", []) if v.get("cveID")}
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
+        return {}
 
 
 def _cve_cache_time(cve: str) -> str | None:
@@ -303,6 +317,10 @@ def check_one(cve: str, h: Host, data: dict | None, data_age: str | None) -> dic
     out = {"id": cve, "verdict": "unknown", "summary": "", "packages": [],
            "conditions": [], "kev": cve in h.kev, "fixed_at": None,
            "data_age": data_age, "note": "", "remediations": for_cve(cve)}
+    from .integrations.trends import published_mitigations
+
+    out["published_mitigations"] = published_mitigations(   # display only (#419)
+        data, h.kev_actions.get(cve, ""))
     rule = RULES.get(cve)
     if rule:
         out["summary"] = _clean(rule.get("summary"))
