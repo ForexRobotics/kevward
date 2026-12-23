@@ -108,7 +108,7 @@ class AuditConfig:
 class UpdateConfig:
     """Newer-release notice in reports (read-only; never upgrades)."""
 
-    # Look up the latest kevward on PyPI (cached 24h). False for air-gapped hosts.
+    # Look up the latest kevward on PyPI (cached 6h). False for air-gapped hosts.
     check: bool = True
 
 

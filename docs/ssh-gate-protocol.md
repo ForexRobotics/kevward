@@ -110,6 +110,12 @@ The console's first call on every connection:
   carries `lang`. An unknown language, or `lang` with `format` `json` / `data`
   (language-neutral), is `bad_request`; a host that has not written a report
   since upgrading answers `not_found` except for its configured language.
+- `products.kevward.schema_langs` (0.40.0+, #436): languages `config.schema`
+  can return `help` in, e.g. `["en","ja","de"]`. Request one with
+  `{"op":"config.schema","args":{"lang":"ja"}}`. Only `help` is translated;
+  `key`, `table`, `name`, `type` and `readonly_reason` stay as they are, and a
+  key without a translation keeps its English `help`. An unknown language is
+  `bad_request`. Do not send `lang` to a host that does not list it.
 - `client` (kevward, optional): the caller's address and whether this host
   already trusts it, so a console can warn before a few failed logins ban it:
   `{"address", "fail2ban_ignored", "firewall_allowed", "configured",
