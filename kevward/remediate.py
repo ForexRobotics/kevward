@@ -142,6 +142,9 @@ class Remediation:
     treatment: str | None = None
     next: str | None = None
     cves: list[str] = field(default_factory=list)   # CVEs this fix answers
+    # PQC Compass action ids this fix carries out (#434); filled when the ids
+    # are fixed on the pqc-compass side.
+    pqc_actions: list[str] = field(default_factory=list)
     source: str | None = None     # where a rule came from (rule-based fixes, #423)
 
     @property
@@ -188,7 +191,8 @@ class Remediation:
                "risk": self.risk, "restarts": self.restarts,
                "reversible": self.reversible, "needs": self.needs, "summary": self.summary,
                "treatment": self.treatment or self.prim.treatment, "next": self.next,
-               "cves": list(self.cves), "plugin": self.plugin,
+               "cves": list(self.cves), "pqc_actions": list(self.pqc_actions),
+               "plugin": self.plugin,
                "primitive": self.primitive, "args": dict(self.args),
                "applied": _load_state(h, self.id) is not None}
         if self.source:
@@ -270,6 +274,29 @@ REMEDIATIONS: dict[str, Remediation] = {r.id: r for r in (
         summary="apache2 is stopped and disabled and has no php module enabled; removes "
                 "libapache2-mod-php* only (refused if apt would remove anything else). "
                 "Undo reinstalls them."),
+    Remediation(
+        id="postfix.tls.min-1.2-mandatory",
+        title="Postfix: require TLS 1.2 or later where TLS is mandatory",
+        risk="low", plugin="postfix", primitive="tls.set",
+        args={"profile": "min-1.2-mandatory"}, treatment="reduce",
+        summary="smtpd_tls_mandatory_protocols = >=TLSv1.2 (submission and other ports "
+                "where TLS is required). postfix check, then reload; restored "
+                "automatically if either fails."),
+    Remediation(
+        id="postfix.tls.min-1.2-all",
+        title="Postfix: TLS 1.2 or later everywhere, including port 25",
+        risk="medium", plugin="postfix", primitive="tls.set",
+        args={"profile": "min-1.2-all"}, treatment="reduce",
+        summary="Also smtpd_tls_protocols = >=TLSv1.2: senders that only speak TLS 1.0 / "
+                "1.1 will deliver to port 25 in plain text instead. postfix check, then "
+                "reload; restored automatically if either fails."),
+    Remediation(
+        id="postfix.tls.add-x25519mlkem768",
+        title="Postfix: offer the post-quantum key exchange X25519MLKEM768",
+        risk="low", plugin="postfix", primitive="tls.set",
+        args={"profile": "add-x25519mlkem768"}, treatment="reduce",
+        summary="Puts X25519MLKEM768 first in tls_eecdh_auto_curves (OpenSSL 3.5 or later). "
+                "postfix check, then reload; restored automatically if either fails."),
     Remediation(
         id="kernel.mitigate.tls-module",
         title="Keep the kernel tls module from loading (Dirty Wrap mitigation)",

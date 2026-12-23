@@ -497,6 +497,151 @@ class ServiceStop(Primitive):
         return {"restored": was}
 
 
+# --- postfix: tls.set -----------------------------------------------------------------------
+
+PQ_GROUP = "X25519MLKEM768"
+#: profile → the main.cf keys it sets (#434). Values are fixed here; only the
+#: curve list is derived (the PQ hybrid group put in front of what is there).
+POSTFIX_PROFILES = {
+    "min-1.2-mandatory": {"smtpd_tls_mandatory_protocols": ">=TLSv1.2"},
+    "min-1.2-all": {"smtpd_tls_mandatory_protocols": ">=TLSv1.2",
+                    "smtpd_tls_protocols": ">=TLSv1.2"},
+    "add-x25519mlkem768": {"tls_eecdh_auto_curves": None},
+}
+
+
+def _ver(s: str | None) -> tuple[int, ...] | None:
+    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", s or "")
+    return tuple(int(x) for x in m.groups() if x is not None) if m else None
+
+
+class PostfixTls(Primitive):
+    """postconf -e with a fixed profile; postfix check + reload; restores the
+    saved values automatically when check or reload fails (#434)."""
+
+    def _postconf(self, h, *args) -> str | None:
+        r = h.run(["postconf", *args], timeout=30)
+        return (r.out or "").strip() if r.rc == 0 else None
+
+    def version(self, h):
+        return self._postconf(h, "-d", "-h", "mail_version")
+
+    def openssl(self, h):
+        r = h.run(["openssl", "version"], timeout=15)
+        return (r.out or "").strip() if r.rc == 0 else None
+
+    def targets(self, h, args) -> dict[str, str]:
+        out = {}
+        for k, v in POSTFIX_PROFILES[args["profile"]].items():
+            if k == "tls_eecdh_auto_curves":
+                cur = (self._postconf(h, "-h", k) or "").split()
+                v = " ".join([PQ_GROUP] + [c for c in cur if c != PQ_GROUP]) if cur \
+                    else f"{PQ_GROUP} X25519 prime256v1 secp384r1"
+            out[k] = v
+        return out
+
+    def check(self, h, args):
+        ver = self.version(h)
+        if not ver:
+            return False, Why("postfix_missing", "Postfix is not installed")
+        if (_ver(ver) or (0,)) < (3, 6):
+            return False, Why("postfix_too_old", f"Postfix {ver} is older than 3.6",
+                              version=ver)
+        if args["profile"] == "add-x25519mlkem768":
+            ossl = self.openssl(h)
+            if (_ver(ossl) or (0,)) < (3, 5):
+                return False, Why("openssl_too_old", f"{ossl or 'OpenSSL ?'} is older than "
+                                  f"3.5 ({PQ_GROUP} needs it)", version=ossl)
+            cur = (self._postconf(h, "-h", "tls_eecdh_auto_curves") or "").split()
+            if cur[:1] == [PQ_GROUP]:
+                return False, Why("postfix_already_set", f"tls_eecdh_auto_curves already "
+                                  f"starts with {PQ_GROUP}", key="tls_eecdh_auto_curves",
+                                  value=" ".join(cur))
+            return True, Why("postfix_current", f"tls_eecdh_auto_curves = {' '.join(cur)}",
+                             key="tls_eecdh_auto_curves", value=" ".join(cur))
+        todo = {k: v for k, v in self.targets(h, args).items()
+                if self._postconf(h, "-h", k) != v}
+        if not todo:
+            k, v = next(iter(POSTFIX_PROFILES[args["profile"]].items()))
+            return False, Why("postfix_already_set", f"{k} is already {v}", key=k, value=v)
+        k = next(iter(todo))
+        cur = self._postconf(h, "-h", k) or ""
+        return True, Why("postfix_current", f"{k} = {cur or '(default)'}", key=k, value=cur)
+
+    def plan(self, h, args):
+        t = self.targets(h, args)
+        return {"commands": [f"postconf -e '{k} = {v}'" for k, v in t.items()]
+                + ["postfix check", "postfix reload"],
+                "files_changed": ["/etc/postfix/main.cf"], "packages_in": [],
+                "packages_out": [], "restarts": ["postfix (reload)"]}
+
+    def _restore(self, h, saved: dict) -> None:
+        for k, v in saved.items():
+            if v is None:
+                h.run(["postconf", "-X", k], timeout=30)
+            else:
+                h.run(["postconf", "-e", f"{k} = {v}"], timeout=30)
+
+    def _reload(self, h) -> None:
+        if h.run(["postfix", "status"], timeout=30).rc == 0:
+            r = h.run(["postfix", "reload"], timeout=60)
+            if r.rc != 0:
+                raise RemediateError((r.err or r.out or "postfix reload failed").strip()[:200])
+
+    def apply(self, h, args):
+        t = self.targets(h, args)
+        saved = {}
+        for k in t:      # what main.cf says now (None: not set there)
+            line = self._postconf(h, "-n", k) or ""
+            saved[k] = line.split("=", 1)[1].strip() if "=" in line else None
+        for k, v in t.items():
+            r = h.run(["postconf", "-e", f"{k} = {v}"], timeout=30)
+            if r.rc != 0:
+                self._restore(h, saved)
+                raise RemediateError(Why("postfix_check_failed", f"postconf -e {k} failed",
+                                         error=(r.err or r.out or "").strip()[:200]))
+        chk = h.run(["postfix", "check"], timeout=60)
+        try:
+            if chk.rc != 0:
+                raise RemediateError((chk.err or chk.out or "postfix check failed").strip()
+                                     [:200])
+            self._reload(h)
+        except RemediateError as e:
+            self._restore(h, saved)
+            try:
+                self._reload(h)
+            except RemediateError:
+                pass
+            raise RemediateError(Why("postfix_check_failed",
+                                     f"postfix check/reload failed, restored: {e}",
+                                     error=str(e)[:200])) from None
+        return {"saved": saved, "set": t}
+
+    def verify(self, h, args):
+        t = self.targets(h, args) if args["profile"] != "add-x25519mlkem768" else None
+        if t is None:
+            cur = (self._postconf(h, "-h", "tls_eecdh_auto_curves") or "").split()
+            ok = cur[:1] == [PQ_GROUP]
+            return ok, Why("postfix_current", f"tls_eecdh_auto_curves = {' '.join(cur)}",
+                           key="tls_eecdh_auto_curves", value=" ".join(cur))
+        bad = {k: self._postconf(h, "-h", k) for k, v in t.items()
+               if self._postconf(h, "-h", k) != v}
+        if bad:
+            k, v = next(iter(bad.items()))
+            return False, Why("postfix_current", f"{k} = {v}", key=k, value=v)
+        return True, Why("postfix_already_set", "; ".join(f"{k} = {v}" for k, v in t.items()),
+                         key=next(iter(t)), value=next(iter(t.values())))
+
+    def health(self, h, args):
+        r = h.run(["postfix", "status"], timeout=30)
+        return (r.rc == 0, "postfix is running" if r.rc == 0 else "postfix is not running")
+
+    def undo(self, h, args, state):
+        self._restore(h, state.get("saved") or {})
+        self._reload(h)
+        return {"restored": state.get("saved") or {}}
+
+
 PRIMITIVES: dict[str, Primitive] = {p.key: p for p in (
     RepoMigrate("apt_base", "repo.migrate", "Move packages to a maintained repository",
                 {"migration": Arg(choices=("ondrej-php-to-sury",))}, "prepare"),
@@ -507,6 +652,9 @@ PRIMITIVES: dict[str, Primitive] = {p.key: p for p in (
                 {"module": Arg(choices=BLOCKABLE_MODULES)}, "reduce"),
     SysctlSet("kernel", "sysctl.set", "Set a hardening sysctl",
               {"key": Arg(choices=tuple(SYSCTLS)), "value": Arg(kind="int")}, "reduce"),
+    PostfixTls("postfix", "tls.set", "Tighten Postfix TLS (protocols, key exchange)",
+               {"profile": Arg(choices=tuple(POSTFIX_PROFILES))}, "reduce",
+               restarts=["postfix (reload)"]),
     ServiceStop("common", "service.stop", "Stop and mask a service",
                 {"service": Arg(pattern=r"[A-Za-z0-9][A-Za-z0-9@._-]{0,80}")}, "avoid"),
 )}

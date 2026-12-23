@@ -21,7 +21,8 @@ from pathlib import Path
 COMMANDS = (
     "apache2ctl", "apk", "apt-cache", "apt-config", "apt-get", "busctl", "composer", "doveconf",
     "dpkg", "dpkg-query", "fail2ban-client", "getcap", "ip", "logwatch", "modprobe",
-    "named-checkconf", "nft", "nginx", "node", "npm", "php", "postconf", "pro", "shutdown",
+    "named-checkconf", "nft", "nginx", "node", "npm", "openssl", "php", "postconf",
+    "postfix", "pro", "shutdown",
     "snap", "ss", "sshd", "sysctl", "systemctl", "systemd-run", "testparm", "ufw", "uname",
     "visudo", "wp",
 )
