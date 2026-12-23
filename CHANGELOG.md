@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- remediate (#434): Postfix TLS fixes for PQC Compass's actions —
+  `postfix.tls.min-1.2-mandatory` (smtpd_tls_mandatory_protocols =
+  >=TLSv1.2), `postfix.tls.min-1.2-all` (also port 25; senders limited to
+  TLS 1.0/1.1 fall back to plain text) and `postfix.tls.add-x25519mlkem768`
+  (X25519MLKEM768 first in tls_eecdh_auto_curves; OpenSSL 3.5+). New
+  primitive `postfix tls.set` with fixed profiles: saves the current main.cf
+  values, `postconf -e`, `postfix check`, `postfix reload`, and restores the
+  saved values automatically if check or reload fails. Undo restores them
+  (`postconf -X` for keys that were not set). `remediate.list` entries gain
+  `pqc_actions` (PQC Compass action ids, filled once fixed upstream); failed
+  jobs carry `error_code` / `error_args`.
+
 ## 0.39.1
 
 - Update check (#431): PyPI's answer is cached 6 h instead of 24 h — the

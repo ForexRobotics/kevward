@@ -724,6 +724,10 @@ def run_remediate_job(cfg: Config, rid: str, *, undo: bool, job_id: str | None,
                          now=now_fn())
     except rm.RemediateError as e:
         partial = e.args[1] if len(e.args) > 1 else None
+        code = getattr(e.args[0], "code", None)      # #434: e.g. postfix_check_failed
+        if code:
+            partial = {**(partial or {}), "error_code": code,
+                       "error_args": dict(getattr(e.args[0], "args", {}) or {})}
         return finish("failed", 1, result=partial, error=str(e.args[0]))
     except Exception as e:  # noqa: BLE001
         return finish("failed", 1, error=f"{type(e).__name__}: {str(e)[:200]}")
