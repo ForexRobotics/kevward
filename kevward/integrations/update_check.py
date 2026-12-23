@@ -25,7 +25,9 @@ from .. import __version__
 from ..model import Finding, FindingKind, Severity
 
 PYPI_URL = "https://pypi.org/pypi/kevward/json"
-CACHE_TTL = 24 * 3600
+# Shorter than a day (#431): the daily report runs ~24 h apart, so a 24 h
+# cache made some hosts reuse yesterday's answer and miss a new release.
+CACHE_TTL = 6 * 3600
 SYSTEM_CACHE = Path("/var/cache/kevward/pypi-latest.json")
 
 _REL = re.compile(r"^(\d+(?:\.\d+)*)(.*)$")
@@ -64,8 +66,15 @@ def _cache_file() -> Path:
     return Path(base) / "kevward" / "pypi-latest.json"
 
 
+#: Set by latest_release when PyPI could not be asked and a stale cached
+#: answer was used: the cache's mtime (epoch), else None (#431).
+LAST_STALE: float | None = None
+
+
 def latest_release(timeout: float = 5.0) -> str | None:
-    """Latest kevward version on PyPI (cached 24h), or None if unknown."""
+    """Latest kevward version on PyPI (cached 6 h), or None if unknown."""
+    global LAST_STALE
+    LAST_STALE = None
     cf = _cache_file()
     try:
         if cf.is_file() and time.time() - cf.stat().st_mtime < CACHE_TTL:
@@ -78,7 +87,9 @@ def latest_release(timeout: float = 5.0) -> str | None:
             ver = json.loads(resp.read().decode())["info"]["version"]
     except Exception:
         try:  # offline: a stale cached answer is still better than nothing
-            return json.loads(cf.read_text()).get("version")
+            ver = json.loads(cf.read_text()).get("version")
+            LAST_STALE = cf.stat().st_mtime
+            return ver
         except (OSError, ValueError):
             return None
     try:
@@ -100,11 +111,26 @@ def upgrade_command(prefix: str | None = None) -> str:
 def update_findings(installed: str = __version__, latest: str | None = None,
                     prefix: str | None = None) -> list[Finding]:
     """One INFO finding when a newer release exists, else []."""
+    stale = None
     if latest is None:
         latest = latest_release()
+        stale = LAST_STALE
+    out: list[Finding] = []
+    if stale is not None:   # #431: say the answer may be old
+        from datetime import datetime, timezone
+
+        at = datetime.fromtimestamp(stale, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        out.append(Finding(
+            service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
+            title=f"update check: PyPI not reachable; using the answer cached at {at}",
+            detail="A newer kevward may be out. The check runs again with the next report."))
+    elif latest is None:
+        out.append(Finding(
+            service="kevward", kind=FindingKind.CONFIG, severity=Severity.INFO,
+            title="update check: not checked (PyPI not reachable, nothing cached)"))
     if not latest or not is_newer(installed, latest):
-        return []
-    return [
+        return out
+    return out + [
         Finding(
             service="kevward",
             kind=FindingKind.CONFIG,

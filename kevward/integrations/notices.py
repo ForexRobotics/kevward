@@ -100,7 +100,9 @@ def lookup(source: str, codename: str, version: str) -> dict | None:
             cp.write_text(json.dumps(data))
         except OSError:
             pass
-    return match(data, source, codename, version)
+    hit = match(data, source, codename, version)
+    # #431: Ubuntu answered, but no notice carries this version (yet)
+    return hit or ({"id": None, "cves": []} if isinstance(data, dict) else None)
 
 
 PRIORITIES = ["negligible", "low", "medium", "high", "critical"]
@@ -163,7 +165,9 @@ def enrich(services, codename: str | None = None) -> None:
                     done += 1
                     seen[key] = lookup(f.source_package, codename, f.fixed_version)
                 n = seen[key]
-                if n:
+                if n and n.get("id") is None:     # #431: no USN for this version yet
+                    svc.findings[i] = replace(f, advisory="none")
+                elif n:
                     pri, vec = _traits(n["cves"]) if n["cves"] else (None, [])
                     svc.findings[i] = replace(f, advisory=n["id"], cves=list(n["cves"]),
                                               url=NOTICE_PAGE.format(id=n["id"]),

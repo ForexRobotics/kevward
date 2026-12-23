@@ -632,7 +632,9 @@ def _cmd_report(args) -> Path:
         prev = previous_attack(out.with_suffix(".json"), result.generated_at)
         if prev and isinstance(result.attackers, dict):
             result.attackers["previous"] = prev
-            surge = (ssh_surge_findings(result.attackers)
+            pw = any(f.title == "Password authentication enabled"
+                     for s in result.services if s.service == "sshd" for f in s.findings)
+            surge = (ssh_surge_findings(result.attackers, password_auth=pw)
                      + ssh_drop_findings(result.attackers))
             if surge:
                 result.services.append(ServiceReport(service="sshd", present=True,

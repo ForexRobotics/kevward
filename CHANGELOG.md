@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Update check (#431): PyPI's answer is cached 6 h instead of 24 h — the
+  daily report runs about 24 h apart, so some hosts reused yesterday's answer
+  and missed a new kevward (only hokaku showed 0.39.0 on 2026-12-23). When
+  PyPI cannot be reached the report says it used a stale cached answer, or
+  that it could not check.
+- Report (#431): a security update whose version has no Ubuntu Security
+  Notice yet says so ("no USN published yet; security update from
+  noble-security") instead of a bare "advisories" link.
+- sshd (#431): a surge that is several times the week's daily average from
+  many sources (≥ 3× and ≥ 20 sources) is LOW instead of INFO, and MEDIUM on
+  a host that accepts password logins; the line shows the number of sources.
+
 ## 0.39.0
 
 - remediate (#428): answers carry `reason_code` / `reason_args` next to the

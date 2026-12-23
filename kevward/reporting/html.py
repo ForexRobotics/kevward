@@ -189,7 +189,7 @@ def _finding_extra(f, t: Translator = _EN) -> str:
         bits.append(_esc(", ".join(pkgs)))
     url = getattr(f, "url", None)
     adv = getattr(f, "advisory", None)
-    if url and url.startswith("https://") and adv:
+    if url and url.startswith("https://") and adv and adv != "none":
         # the notice itself with its CVEs (#390)
         cves = list(getattr(f, "cves", None) or [])
         label = adv + (" · " + ", ".join(cves[:_MAX_CVES]) if cves else "")
@@ -202,6 +202,13 @@ def _finding_extra(f, t: Translator = _EN) -> str:
             bits.append(_esc(" / ".join(vec)))
         if getattr(f, "priority", None):
             bits.append(_esc(t("Ubuntu priority {p}", p=t(f.priority))))
+    elif adv == "none":
+        # #431: Ubuntu has no notice for this version yet; say why it is high
+        pocket = (getattr(f, "origin", None) or "").rsplit("/", 1)[-1] or "-security"
+        bits.append(_esc(t("no USN published yet; security update from {pocket}",
+                           pocket=pocket)))
+        if url and url.startswith("https://"):
+            bits.append(f"<a href='{_esc(url)}' rel='noopener'>{t('advisories')}</a>")
     elif url and url.startswith("https://"):
         bits.append(f"<a href='{_esc(url)}' rel='noopener'>{t('advisories')}</a>")
     if not bits:
