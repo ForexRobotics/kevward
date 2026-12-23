@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.39.1
 
 - Update check (#431): PyPI's answer is cached 6 h instead of 24 h — the
   daily report runs about 24 h apart, so some hosts reused yesterday's answer
