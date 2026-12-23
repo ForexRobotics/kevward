@@ -252,9 +252,15 @@ def ssh_drop_findings(attackers: dict) -> list[Finding]:
                     ident="sshd:drop")]
 
 
-def ssh_surge_findings(attackers: dict) -> list[Finding]:
+SSH_SURGE_WIDE_FACTOR = 3     # x the 7-day daily average …
+SSH_SURGE_WIDE_SOURCES = 20   # … from at least this many sources → LOW (#431)
+
+
+def ssh_surge_findings(attackers: dict, password_auth: bool = False) -> list[Finding]:
     """INFO when sshd failures in the last 24 h jumped since the previous
-    report. Pure."""
+    report. #431: LOW when it is a wide wave (several times the week's daily
+    average, many sources); MEDIUM for that when the host accepts passwords.
+    Pure."""
     lw = (attackers or {}).get("logwatch") or {}
     prev = (attackers or {}).get("previous") or {}
     cur, before = lw.get("ssh_attempts_24h"), prev.get("ssh_failed_24h")
@@ -272,12 +278,23 @@ def ssh_surge_findings(attackers: dict) -> list[Finding]:
             return []
     pct = f"+{round(100 * (cur - before) / before)}%" if before else "from 0"
     week = f"; 7-day average: {avg:,}/day" if avg is not None else ""
-    return [Finding(service="sshd", kind=FindingKind.CONFIG, severity=Severity.INFO,
+    srcs = lw.get("ssh_sources_24h")
+    wide = (avg is not None and cur >= SSH_SURGE_WIDE_FACTOR * max(avg, 1)
+            and isinstance(srcs, int) and srcs >= SSH_SURGE_WIDE_SOURCES)
+    sev = (Severity.MEDIUM if wide and password_auth else
+           Severity.LOW if wide else Severity.INFO)
+    who = f", {srcs} sources" if isinstance(srcs, int) else ""
+    detail = (f"Previous report: {prev.get('generated_at') or '?'}. Usually a scanner "
+              "wave; check the top sources below and that fail2ban is banning them.")
+    if wide:
+        detail += (" A distributed wave (many sources, several times the usual daily "
+                   "level)" + (": this host accepts password logins, so make sure no "
+                   "account has a weak password, or turn passwords off."
+                               if password_auth else "; key-only login keeps it harmless."))
+    return [Finding(service="sshd", kind=FindingKind.CONFIG, severity=sev,
                     title=f"sshd failed logins rose to {cur} in the last 24 h "
-                          f"(previous report: {before}, {pct}{week})",
-                    detail=f"Previous report: {prev.get('generated_at') or '?'}. Usually a "
-                           "scanner wave; check the top sources below and that fail2ban "
-                           "is banning them.")]
+                          f"(previous report: {before}, {pct}{week}{who})",
+                    detail=detail)]
 
 
 SUDOERS_GATE = "/etc/sudoers.d/kevward-ssh-gate"

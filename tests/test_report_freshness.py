@@ -130,13 +130,13 @@ def _att(n24, prev24=None):
 def test_surge_finding():
     assert engine.ssh_surge_findings(_att(110, 36))[0].title == \
         ("sshd failed logins rose to 110 in the last 24 h (previous report: 36, +206%; "
-         "7-day average: 43/day)")
+         "7-day average: 43/day, 9 sources)")
     assert engine.ssh_surge_findings(_att(60, 36)) == []     # < 2x
     assert engine.ssh_surge_findings(_att(70, 30)) == []     # +40 < 50
     zero = _att(80, 0)
     zero["logwatch"]["ssh_attempts_7d"] = 80
     assert engine.ssh_surge_findings(zero)[0].title.endswith(
-        "(previous report: 0, from 0; 7-day average: 11/day)")
+        "(previous report: 0, from 0; 7-day average: 11/day, 9 sources)")
     assert engine.ssh_surge_findings(_att(80)) == []
     # #396: above yesterday but below the week's average → no surge (www2, 12-18)
     week = _att(259, 43)
@@ -144,7 +144,8 @@ def test_surge_finding():
     assert engine.ssh_surge_findings(week) == []
     # no 7-day count: the previous report alone decides
     del week["logwatch"]["ssh_attempts_7d"]
-    assert engine.ssh_surge_findings(week)[0].title.endswith("(previous report: 43, +502%)")
+    assert engine.ssh_surge_findings(week)[0].title.endswith(
+        "(previous report: 43, +502%, 9 sources)")
 
 
 def test_html_and_summary_show_previous():
@@ -249,3 +250,18 @@ def test_ja_kind_cell_keeps_the_identifier():
     assert "data-kind='minor_upgrade'" in html
     d = report_data(r)
     assert d["services"][0]["findings"][0]["kind"] == "minor_upgrade"   # never translated
+
+
+def test_surge_severity_tiers():
+    # hokaku 2026-12-23: 16 → 189, 72 sources, 7-day 300 (avg 43)
+    wave = _att(189, 16)
+    wave["logwatch"]["ssh_sources_24h"] = 72
+    f = engine.ssh_surge_findings(wave)[0]
+    assert f.severity == engine.Severity.LOW and "key-only login" in f.detail
+    f = engine.ssh_surge_findings(wave, password_auth=True)[0]
+    assert f.severity == engine.Severity.MEDIUM and "password logins" in f.detail
+    narrow = _att(189, 16)                    # few sources: still info
+    assert engine.ssh_surge_findings(narrow)[0].severity == engine.Severity.INFO
+    small = _att(110, 36)                     # < 3x the week's average
+    small["logwatch"]["ssh_sources_24h"] = 72
+    assert engine.ssh_surge_findings(small)[0].severity == engine.Severity.INFO
