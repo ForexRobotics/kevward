@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- ssh-gate (#436): `config.schema` takes `lang` (`en` / `ja` / `de`, listed as
+  `products.kevward.schema_langs` in `gate.capabilities`) and returns `help` in
+  that language; other fields are unchanged, untranslated help stays English.
+  A test fails when a key's help has no translation, or when a translation no
+  longer drops key names, values or issue numbers. `update.check`'s help now
+  says "cached 6h" (changed in 0.39.1).
 - remediate (#434): Postfix TLS fixes for PQC Compass's actions —
   `postfix.tls.min-1.2-mandatory` (smtpd_tls_mandatory_protocols =
   >=TLSv1.2), `postfix.tls.min-1.2-all` (also port 25; senders limited to

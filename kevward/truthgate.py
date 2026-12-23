@@ -144,7 +144,9 @@ def capabilities(role: str, cfg, ops: list[str], *, client: str, key: str | None
 
     products: dict = {"kevward": {"version": __version__, "ops": ops,
                                   # report.get {"format":"html","lang":...}
-                                  "report_langs": list(SUPPORTED)}}
+                                  "report_langs": list(SUPPORTED),
+                                  # config.schema {"lang":...} (#436)
+                                  "schema_langs": list(SUPPORTED)}}
     try:
         r = relay(b'{"op":"truthgate.capabilities"}', role, cfg, client=client, key=key,
                   timeout=cfg.ssh_gate.truthgate_capabilities_timeout_s,

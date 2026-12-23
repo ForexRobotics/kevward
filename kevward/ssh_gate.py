@@ -170,7 +170,10 @@ def _type_name(value) -> str:
     return "str" if value is None else type(value).__name__
 
 
-def schema() -> dict:
+def schema(lang: str | None = None) -> dict:
+    """``config.schema``; ``lang`` translates ``help`` only (#436)."""
+    from .config_help_i18n import translate
+
     keys = []
     for tname, cls in _tables().items():
         inst = cls()
@@ -180,7 +183,7 @@ def schema() -> dict:
             key = f"{tname}.{f}"
             keys.append({
                 "key": key, "table": tname, "name": f, "type": _type_name(default),
-                "default": default, "help": helps.get(f, ""),
+                "default": default, "help": translate(helps.get(f, ""), lang),
                 "writable": key in WRITABLE, "readonly_reason": _readonly_reason(key),
             })
     for k in TOP_LEVEL_KEYS:
@@ -832,7 +835,11 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
         if op == "config.get":
             return ok(op_config_get(path))
         if op == "config.schema":
-            return ok(schema())
+            from .reporting.i18n import SUPPORTED
+            lang = args.get("lang")
+            if lang is not None and (not isinstance(lang, str) or lang not in SUPPORTED):
+                raise GateError("bad_request", "lang must be one of: " + ", ".join(SUPPORTED))
+            return ok(schema(lang))
         if op == "self.update":
             return ok(op_self_update(cfg, args, changes_file=changes_file, client=client,
                                      now=now, config_path=path, **(update_opts or {})))
