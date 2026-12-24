@@ -227,6 +227,23 @@ def plan_tail(result, apply_minor: bool) -> tuple[list[str], bool]:
     return lines, bool(result.reboot_pending or now)
 
 
+def cmd_upgrade_check(args) -> int:
+    """Read-only OS upgrade diagnosis (#449)."""
+    from . import upgrade_check as uc
+
+    cfg = _mkconfig(args)
+    res = uc.diagnose(cfg, target=args.to or uc.DEFAULT_TARGET, offline=args.offline)
+    if args.save:
+        uc.save(res)
+    if getattr(args, "json", False):
+        import json
+
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(uc.render_text(res))
+    return 0
+
+
 def cmd_remediate(args) -> int:
     """`kevward remediate [ID] [--yes] [--undo]` (#416)."""
     import json
@@ -1043,6 +1060,17 @@ def build_parser() -> argparse.ArgumentParser:
     rm.add_argument("--undo", action="store_true", help="undo a fix kevward applied")
     rm.add_argument("--job", metavar="ID", help=argparse.SUPPRESS)
     rm.set_defaults(func=cmd_remediate)
+
+    uc = sub.add_parser("upgrade-check",
+                        help="before an OS release upgrade: what would change (read-only)")
+    _add_common(uc)
+    uc.add_argument("--to", default=None, metavar="VERSION",
+                    help="target Ubuntu LTS (default 26.04, the first with OpenSSL 3.5)")
+    uc.add_argument("--offline", action="store_true",
+                    help="do not fetch the target release's package lists")
+    uc.add_argument("--save", action="store_true",
+                    help="also save the result for ssh-gate's upgrade.check")
+    uc.set_defaults(func=cmd_upgrade_check)
 
     r = sub.add_parser("report", help="write HTML posture report")
     _add_common(r)

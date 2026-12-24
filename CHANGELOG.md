@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- upgrade-check (#449): `kevward upgrade-check [--to 26.04] [--json]
+  [--offline] [--save]` — a read-only diagnosis before an Ubuntu LTS release
+  upgrade (PQC Compass's `os-upgrade-for-pq`): the LTS path, version changes
+  of PHP / Python / PostgreSQL / MySQL / MariaDB / nginx / Postfix / OpenSSL
+  and others per step (read from the target releases' own Packages indexes on
+  the host's mirror, cached 7 days), data migrations, installed packages the
+  target lacks, third-party repositories without the target suite, composer
+  PHP requirements against the target PHP, held packages, DKMS, system pip,
+  /usr/local and /opt, changed conffiles, disk space, reboot / truthgate
+  lockdown, backup, running services. ssh-gate: `upgrade.check` (read) and
+  `upgrade.check.refresh` (operate). kevward does not run the upgrade.
+
 ## 0.40.2
 
 - remediate (#446): `postfix.tls.enable` (primitive `postfix tls.enable`,

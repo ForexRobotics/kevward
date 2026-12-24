@@ -19,7 +19,8 @@ from pathlib import Path
 #: setup, uninstall, self.update, ssh-gate jobs). tests/test_selfpaths.py
 #: fails when the code runs a program that is not listed here.
 COMMANDS = (
-    "apache2ctl", "apk", "apt-cache", "apt-config", "apt-get", "busctl", "composer", "doveconf",
+    "apache2ctl", "apk", "apt-cache", "apt-config", "apt-get", "apt-mark", "busctl", "composer",
+    "doveconf",
     "dpkg", "dpkg-query", "fail2ban-client", "getcap", "hostname", "ip", "logwatch", "modprobe",
     "named-checkconf", "nft", "nginx", "node", "npm", "openssl", "php", "postconf",
     "postfix", "pro", "shutdown",
@@ -100,6 +101,12 @@ def selfpaths(environ=None, prefix: Path | None = None) -> dict:
                               "<plan_hash> --job <job_id> [--reboot-at <time>]",
             "timer_service": "kevward-apply.service",
             "report_service": "kevward-report.service",
+        },
+        # the OS upgrade diagnosis (#449): read-only, writes /var/lib/kevward
+        "upgrade_check_units": {
+            "transient_prefix": "kevward-upgrade-check-",
+            "transient_exec": f"{launcher} upgrade-check --save --to <version> "
+                              "[-c <config>]",
         },
         # self.update runs in a unit of this shape and binds a kind
         # "self_update" window to it (truthgate protects /opt/kevward, 12/5)
