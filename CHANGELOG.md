@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.40.1
 
 - truthgate (#443): while truthgate learns, the report and `kevward setup`
   say what kevward still needs before lockdown: its timers that have not
