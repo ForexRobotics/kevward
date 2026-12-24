@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- remediate (#446): `postfix.tls.enable` (primitive `postfix tls.enable`,
+  `pqc_actions` `enable-tls@postfix`) turns smtpd TLS on: security level
+  `may`, the host's certbot certificate under `/etc/letsencrypt/live/<name>/`
+  (name = `hostname -f` or `myhostname`; exactly one valid match, never
+  created or renewed), protocols `>=TLSv1.2`, and a certbot deploy hook
+  `kevward-reload-postfix.sh` unless a hook already reloads Postfix. Verify
+  also checks the certificate names the host and that STARTTLS on
+  127.0.0.1:25 completes. Undo restores main.cf and removes only kevward's
+  hook. Codes: `postfix_tls_off`, `postfix_tls_already_on`,
+  `tls_cert_not_found`, `tls_cert_ambiguous`, `tls_cert_expired`.
+- remediate (#446): `postfix.tls.min-1.2-mandatory` / `-all` no longer apply
+  while Postfix offers no TLS (`postfix_tls_off`): the protocols did nothing
+  there.
+
 ## 0.40.1
 
 - truthgate (#443): while truthgate learns, the report and `kevward setup`

@@ -91,7 +91,9 @@ class Host:
     def path(self, p: str) -> str:
         return os.path.join(self.root, p.lstrip("/"))
 
-    def run(self, argv, timeout=600):
+    def run(self, argv, timeout=600, input_=None):
+        if input_ is not None and self.runner is None:     # stdin (e.g. s_client, #446)
+            return run(argv, timeout=timeout, input_=input_)
         return (self.runner or run)(argv, timeout=timeout)
 
     def pkgs(self) -> dict[str, str]:
@@ -276,6 +278,18 @@ REMEDIATIONS: dict[str, Remediation] = {r.id: r for r in (
         summary="apache2 is stopped and disabled and has no php module enabled; removes "
                 "libapache2-mod-php* only (refused if apt would remove anything else). "
                 "Undo reinstalls them."),
+    Remediation(
+        id="postfix.tls.enable",
+        title="Postfix: turn TLS on with this host's certbot certificate",
+        risk="low", plugin="postfix", primitive="tls.enable", args={}, treatment="reduce",
+        pqc_actions=["enable-tls@postfix"],
+        summary="smtpd_tls_security_level = may with /etc/letsencrypt/live/<this host>/ "
+                "fullchain.pem and privkey.pem, protocols >=TLSv1.2, and a certbot deploy "
+                "hook that reloads Postfix (skipped if one already does). Senders without "
+                "TLS still deliver in plain text. Only when exactly one valid certificate "
+                "matches the host name; none is created. postfix check, then reload; "
+                "restored automatically if either fails. Apply this before the min-1.2 "
+                "fixes."),
     Remediation(
         id="postfix.tls.min-1.2-mandatory",
         title="Postfix: require TLS 1.2 or later where TLS is mandatory",
