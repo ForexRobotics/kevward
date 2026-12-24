@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.41.0
 
 - upgrade-check (#449): `kevward upgrade-check [--to 26.04] [--json]
   [--offline] [--save]` — a read-only diagnosis before an Ubuntu LTS release
