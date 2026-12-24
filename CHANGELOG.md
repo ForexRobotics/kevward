@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- truthgate (#443): while truthgate learns, the report and `kevward setup`
+  say what kevward still needs before lockdown: its timers that have not
+  fired yet (from truthgate's `learning_checklist`, item `timers`), and a
+  reboot in learn mode when the boot was not learned and
+  `kevward-firewall.service` / `kevward-harden.service` (boot only) are
+  enabled. LOW findings; `kevward setup --json` carries them as
+  `truthgate_learning`.
+
 ## 0.40.0
 
 - ssh-gate (#436): `config.schema` takes `lang` (`en` / `ja` / `de`, listed as
