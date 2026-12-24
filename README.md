@@ -442,6 +442,16 @@ read. Nothing is installed and no reboot is scheduled. The report then shows the
 unattended-upgrades would run on a host in lockdown, and lists what
 unattended-upgrades installed in the last 7 days.
 
+Before lockdown, truthgate has to learn kevward too. Its agent starts before
+`sysinit.target` and, in lockdown, refuses what it did not learn from the first
+boot on. While truthgate is in learn mode, the report (and `kevward setup`)
+says when kevward's timers (`kevward-report.timer`, `kevward-apply.timer`) have
+not fired yet according to truthgate's `learning_checklist` — let them run once,
+or start their services by hand — and when the boot was not learned while
+`kevward-firewall.service` / `kevward-harden.service` (they run only at boot)
+are enabled: reboot once in learn mode. kevward never asks truthgate for
+lockdown itself.
+
 ### Collecting reports from several hosts
 
 If you fetch `report.html` from each host (e.g. over SSH with a forced

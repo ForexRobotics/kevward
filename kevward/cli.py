@@ -379,6 +379,27 @@ def cmd_apply(args) -> int:
     return 1 if failed else 0
 
 
+def _truthgate_learning_notes(cfg=None, *, status=None, run=None) -> list[dict]:
+    """What to do before lockdown when truthgate is learning (#443). Never raises."""
+    try:
+        from .config import Config
+        from .updaters import (
+            LEARN_MODES,
+            kevward_units_enabled,
+            learning_findings,
+            truthgate_status,
+        )
+
+        cfg = cfg or Config.load()
+        st = status if status is not None else truthgate_status(cfg)
+        if (st.get("mode") or "") not in LEARN_MODES:
+            return []
+        return [{"title": f.title, "detail": f.detail}
+                for f in learning_findings(st, kevward_units_enabled(run))]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def cmd_setup(args) -> int:
     from .setup import setup
     from .ssh_gate import GateError, dumps, fail, ok
@@ -399,6 +420,9 @@ def cmd_setup(args) -> int:
                          clear_policy=args.clear_policy,
                          key_prefix=args.key_name_prefix,
                          dry_run=args.dry_run)
+            notes = _truthgate_learning_notes()
+            if notes:
+                data["truthgate_learning"] = notes      # #443
         resp = ok(data)
     except GateError as e:
         resp = fail(e.code, e.message)
@@ -421,6 +445,8 @@ def cmd_setup(args) -> int:
             print(f"  signed policies: {'accepted' if sgn['accepting'] else 'not accepted'}"
                   f" (fleet {sgn['fleet'] or '-'}, {len(sgn['trusted_signers'])} signer(s),"
                   f" host id {sgn['host_id'] or '-'})")
+        for n in d.get("truthgate_learning", []):
+            print(f"  note: {n['title']}\n        {n['detail']}")
         if "pqc_remote_install" in d:
             print(f"  PQC Compass install from the console: "
                   f"{'allowed' if d['pqc_remote_install'] else 'not allowed'}"

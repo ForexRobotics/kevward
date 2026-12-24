@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- truthgate (#443): while truthgate learns, the report and `kevward setup`
+  say what kevward still needs before lockdown: its timers that have not
+  fired yet (from truthgate's `learning_checklist`, item `timers`), and a
+  reboot in learn mode when the boot was not learned and
+  `kevward-firewall.service` / `kevward-harden.service` (boot only) are
+  enabled. LOW findings; `kevward setup --json` carries them as
+  `truthgate_learning`.
 - cve.check / remediate (#441): CVE-2026-23240 (use-after-free in the kernel
   tls module's TX worker; Ubuntu: fix still needed on jammy and noble) gets
   the same condition and fix as Dirty Wrap — `not_applicable` where the tls

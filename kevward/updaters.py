@@ -57,8 +57,10 @@ def truthgate_status(cfg, *, runner=None, check=None) -> dict:
                 "error": str(r.get("error") or r.get("code") or "bad response")[:200]}
     d = r["data"]
     m = d.get("maintenance")
+    lc = d.get("learning_checklist")
     return {"installed": True, "readable": True, "mode": d.get("mode"),
-            "maintenance": m if isinstance(m, dict) else None, "error": ""}
+            "maintenance": m if isinstance(m, dict) else None, "error": "",
+            "learning_checklist": lc if isinstance(lc, list) else None}
 
 
 #: truthgate's lockdown mode. It was called ``enforce`` before truthgate's
@@ -191,6 +193,93 @@ def enforce_findings(st: dict, uu: dict, apply_timer: bool) -> list[Finding]:
     return out
 
 
+# --- truthgate learning (#443) --------------------------------------------------------
+# truthgate's agent starts before sysinit.target and, in lockdown, judges
+# kevward's units from the first boot: they must have run while it learned.
+LEARN_MODES = ("learn", "learning")
+#: kevward's timers (their services run only when the timer fires).
+KEVWARD_TIMERS = ("kevward-report.timer", "kevward-apply.timer")
+#: kevward's units that run only at boot: learned only through a reboot.
+BOOT_UNITS = ("kevward-firewall.service", "kevward-harden.service")
+
+
+def _names(v) -> list[str]:
+    out = []
+    for x in v if isinstance(v, list) else []:
+        if isinstance(x, str):
+            out.append(x)
+        elif isinstance(x, dict):
+            n = x.get("unit") or x.get("name") or x.get("timer")
+            if isinstance(n, str):
+                out.append(n)
+    return out
+
+
+def _item(checklist, name: str) -> dict | None:
+    for it in checklist or []:
+        if isinstance(it, dict) and (it.get("item") or it.get("name")) == name:
+            return it
+    return None
+
+
+def _not_done(it: dict | None) -> bool:
+    """Only when the checklist says so; a shape kevward does not know is no claim."""
+    if not it:
+        return False
+    if it.get("done") is False:
+        return True
+    s = it.get("status") or it.get("state")
+    return isinstance(s, str) and s in ("pending", "todo", "not_done", "not_learned",
+                                        "boot_not_learned")
+
+
+def learning_findings(st: dict, enabled: set[str]) -> list[Finding]:
+    """LOW while truthgate learns and kevward's own units are not learned yet:
+    its timers have not fired, or a boot-only unit waits for the learning
+    reboot. ``enabled``: kevward's enabled units. Pure."""
+    if (st.get("mode") or "") not in LEARN_MODES:
+        return []
+    lc = st.get("learning_checklist")
+    out = []
+    t = _item(lc, "timers") or {}
+    waiting = [n for n in _names(t.get("pending")) + _names(t.get("unknown"))
+               if n.startswith("kevward-")]
+    waiting = sorted(set(waiting))
+    if waiting:
+        svcs = " ".join(n.removesuffix(".timer") + ".service" for n in waiting
+                        if n.endswith(".timer"))
+        out.append(Finding(
+            service="kevward", kind=FindingKind.CONFIG, severity=Severity.LOW,
+            title=f"truthgate is learning, but kevward's timer(s) have not run yet: "
+                  f"{', '.join(waiting)}",
+            detail="In lockdown truthgate refuses what it did not learn, from the first "
+                   "boot on. Let the timer(s) fire once before lockdown, or start their "
+                   f"service by hand now: sudo systemctl start {svcs or waiting[0]}. "
+                   "truthgate's learning_checklist (item timers) shows when they have run."))
+    boot = [u for u in BOOT_UNITS if u in enabled]
+    if boot and _not_done(_item(lc, "boot")):
+        out.append(Finding(
+            service="kevward", kind=FindingKind.CONFIG, severity=Severity.LOW,
+            title="truthgate is learning, but this boot was not learned: kevward's "
+                  f"{', '.join(boot)} run(s) only at boot",
+            detail="Reboot once while truthgate is still in learn mode, so these units are "
+                   "learned; truthgate refuses lockdown until the boot is learned "
+                   "(boot_not_learned). On a host where BPF LSM was enabled earlier, run "
+                   "truthgate.host.boot_record.enable first."))
+    return out
+
+
+def kevward_units_enabled(run=None) -> set[str]:
+    from .util import run as _run
+
+    out = set()
+    for u in KEVWARD_TIMERS + BOOT_UNITS:
+        r = (run or _run)(["systemctl", "is-enabled", u], timeout=15)
+        if r.rc == 0 and (r.out or "").strip() in ("enabled", "static", "alias"):
+            out.add(u)
+    return out
+
+
 def refused_findings(rec: dict | None, now: datetime) -> list[Finding]:
     if not rec:
         return []
@@ -227,6 +316,8 @@ def host_findings(cfg, now: datetime | None = None, *, run=None, status=None,
         st = status if status is not None else truthgate_status(cfg)
         if is_lockdown(st.get("mode")):
             out += enforce_findings(st, uu_state(run), apply_timer_enabled(run))
+        elif (st.get("mode") or "") in LEARN_MODES:
+            out += learning_findings(st, kevward_units_enabled(run))
     except Exception:  # noqa: BLE001
         pass
     out += refused_findings(last_refusal(refused), now)
