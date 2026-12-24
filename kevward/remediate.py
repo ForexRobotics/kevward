@@ -299,9 +299,9 @@ REMEDIATIONS: dict[str, Remediation] = {r.id: r for r in (
                 "postfix check, then reload; restored automatically if either fails."),
     Remediation(
         id="kernel.mitigate.tls-module",
-        title="Keep the kernel tls module from loading (Dirty Wrap mitigation)",
+        title="Keep the kernel tls module from loading (Dirty Wrap and other kTLS flaws)",
         risk="low", plugin="kernel", primitive="module.block", args={"module": "tls"},
-        treatment="reduce", cves=["CVE-2026-145930"],
+        treatment="reduce", cves=["CVE-2026-145930", "CVE-2026-23240"],
         summary="Writes /etc/modprobe.d/kevward-tls.conf with 'install tls /bin/false'. "
                 "Refused when nginx uses kernel TLS or tls is in use. A loaded module "
                 "stays until the next reboot."),

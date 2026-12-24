@@ -52,6 +52,12 @@ RULES: dict[str, dict] = {
         "product": "linux", "fixed": {}, "conditions": ["kernel_module_tls"],
         "summary": "Linux kernel TLS (tls module) flaw known as Dirty Wrap",
     },
+    # Also in the tls module (#441): tls_sw_cancel_work_tx() can run the TX
+    # worker after close, on a freed TLS context. Same condition, same fix.
+    "CVE-2026-23240": {
+        "product": "linux", "fixed": {}, "conditions": ["kernel_module_tls"],
+        "summary": "Linux kernel TLS (tls module) use-after-free in the TX worker",
+    },
     "CVE-2026-128988": {
         "product": "php", "fixed": _PHP_2026_12_17, "conditions": [],
         "summary": "PHP escaping flaw fixed in the 2026-12-17 security releases",

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- cve.check / remediate (#441): CVE-2026-23240 (use-after-free in the kernel
+  tls module's TX worker; Ubuntu: fix still needed on jammy and noble) gets
+  the same condition and fix as Dirty Wrap — `not_applicable` where the tls
+  module cannot load, and `kernel.mitigate.tls-module` in `remediations`.
+
 ## 0.40.0
 
 - ssh-gate (#436): `config.schema` takes `lang` (`en` / `ja` / `de`, listed as
