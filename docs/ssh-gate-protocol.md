@@ -174,6 +174,42 @@ kevward's own defences at a glance: the `inet kevward` blocklist and fail2ban.
   count, from `fail2ban-client get sshd …`; absent when unreadable;
   `bantime` `-1` = permanent.
 
+## OS upgrade diagnosis: `upgrade.check` (0.41.0+, #449)
+
+Read-only: what an Ubuntu LTS release upgrade would change on this host.
+kevward never runs the upgrade.
+
+- `upgrade.check` (read): the last saved result, `{"content": {...},
+  "generated", "mtime"}`; `not_found` before the first run.
+- `upgrade.check.refresh` (operate): `{"target": "26.04"}` (default 26.04,
+  the first LTS with OpenSSL 3.5; also `22.04`, `24.04`). Starts
+  `kevward upgrade-check --save --to <target>` in a transient unit
+  `kevward-upgrade-check-*.service` and returns at once (`started`, `unit`).
+  A run takes about a minute (`dpkg --verify`; the target releases' Packages
+  indexes are fetched from the host's own Ubuntu mirror and cached for 7 days).
+  Same minimum interval as `report.refresh`; `conflict` when called too soon.
+- `content`: `schema_version` 1, `host` {id, version, codename, name},
+  `target`, `path` [{version, codename}] (one LTS per step), `overall`
+  {effort, risk: none | small | medium | large, action, warn, unknown, ok},
+  `items` (worst first), `note`.
+- Each item: `id`, `status` (`action` must be dealt with first, `warn`,
+  `ok`, `unknown`), `code` + `args` (word it in the console's language),
+  `text` (English), `details` (lists: packages, files, units).
+
+| `id` | codes |
+|---|---|
+| `path` | `lts_path`(steps, path), `upgrades_disabled`, `already_there`, `unknown_release`, `unsupported_os` |
+| `software.<name>` (PHP, Python, PostgreSQL, MySQL, MariaDB, nginx, Apache, Postfix, Dovecot, OpenSSL, OpenSSH, Node.js, Redis, BIND) | `version_change`(name, current, target, path, kind), `data_migration` (PostgreSQL / MySQL / MariaDB major change: action), `version_same`, `index_unavailable` |
+| `packages.removed` | `packages_removed`(count), `none_removed`, `index_unavailable` |
+| `repo.<uri>` | `repo_missing_target`(uri, file, packages, missing), `repo_disabled_on_upgrade` |
+| `app.<dir>` | `php_requirement_met` / `_unmet` / `_unknown`(project, require, php, laravel) — composer.json under /var/www, /srv, /home |
+| `local.held` / `local.dkms` / `local.pip` / `local.built` | `packages_held`, `dkms_modules`, `system_pip`, `local_software` (and `none_held`, `no_dkms`, `no_pip`, `no_local_software`) |
+| `conffiles` | `modified_conffiles`(count), `no_modified_conffiles` |
+| `disk.root` / `disk.boot` | `disk_free`(free_gib, need_gib), `boot_free`(free_mib, need_mib), `disk_unknown` |
+| `reboot` | `reboot_needed`(window), `truthgate_lockdown`(mode) |
+| `backup` | `backup_missing`, `backup_unverified` |
+| `services` | `running_services`(count) — the units to check after each step |
+
 ## PQC Compass: `pqc.*` (#356)
 
 When pqc-compass is installed at `[pqc] path` (default

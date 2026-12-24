@@ -54,12 +54,14 @@ CHANGE_NOTICE_DAYS = 7
 ROLES = ("read", "operate")
 READ_OPS = ("version", "report.get", "config.get", "config.schema",
             "reboot.status", "schedule.status", "plan", "job.get", "gate.capabilities",
-            "gate.selfpaths", "defense.status", "pqc.report", "cve.check", "remediate.list")
+            "gate.selfpaths", "defense.status", "pqc.report", "cve.check", "remediate.list",
+            "upgrade.check")
 OPERATE_OPS = READ_OPS + ("config.set", "self.update", "reboot.schedule", "reboot.cancel",
                           "remediate.apply",
                           "schedule.install", "apply.start", "report.refresh",
                           "client.exempt", "client.exempt_clear",
                           "pqc.install", "pqc.uninstall", "pqc.refresh",
+                          "upgrade.check.refresh",
                           "policy.apply")
 
 # self.update (#190)
@@ -826,6 +828,14 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
                                          **{k: o[k] for k in ("jobs_dir", "launcher", "busy")
                                             if k in o},
                                          host=o.get("remediate_host")))
+        if op == "upgrade.check":   # OS upgrade diagnosis (#449)
+            from .gate_upgrade import op_check
+            return ok(op_check(args, **({"state_dir": o["upgrade_state_dir"]}
+                                        if "upgrade_state_dir" in o else {})))
+        if op == "upgrade.check.refresh":
+            from .gate_upgrade import op_refresh
+            return ok(op_refresh(cfg, args, changes_file=changes_file, client=client,
+                                 now=now, config_path=path, runner=o.get("runner")))
         if op == "cve.check":   # read-only verdicts per CVE id (#413)
             from .cve_check import op_cve_check
             return ok(op_cve_check(args, o.get("cve_host")))

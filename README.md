@@ -322,6 +322,26 @@ sudo kevward report --trends --audit -o report.html
 The indicators appear as their own section and their severities are reflected
 in the report's header counts.
 
+## Before an OS release upgrade: `kevward upgrade-check`
+
+```bash
+kevward upgrade-check               # to 26.04, the first LTS with OpenSSL 3.5
+kevward upgrade-check --to 24.04 --json
+```
+
+Read-only: it shows what an Ubuntu LTS release upgrade would change here and
+never runs the upgrade. It reads the target releases' package lists from the
+host's own Ubuntu mirror (cached for 7 days; `--offline` skips them) and
+lists, worst first: the LTS path (22.04 → 24.04 → 26.04 is two upgrades),
+version changes of PHP, Python, PostgreSQL, MySQL/MariaDB, nginx, Postfix,
+OpenSSL and others, databases whose data must be migrated, installed packages
+the new release lacks, PPAs and other repositories without the new suite,
+composer projects whose PHP requirement the new PHP breaks, held packages,
+DKMS modules, pip installs into the system Python, software in /usr/local and
+/opt, changed configuration files, disk space, the reboot (and truthgate
+lockdown), whether a backup tool is present, and the services to check
+afterwards. ssh-gate: `upgrade.check` / `upgrade.check.refresh`.
+
 ## Turn a report into an action plan (with AI)
 
 kevward emits machine-readable JSON (`--json`), which pairs well with an LLM:
