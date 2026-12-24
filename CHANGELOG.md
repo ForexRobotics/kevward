@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.40.2
 
 - remediate (#446): `postfix.tls.enable` (primitive `postfix tls.enable`,
   `pqc_actions` `enable-tls@postfix`) turns smtpd TLS on: security level
