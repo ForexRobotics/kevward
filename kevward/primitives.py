@@ -17,9 +17,11 @@ restarts / reloads it causes. New primitives come with kevward releases.
 
 from __future__ import annotations
 
+import glob
 import os
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 from .remediate import (
     _APT_ENV,
@@ -526,6 +528,17 @@ class PostfixTls(Primitive):
     def version(self, h):
         return self._postconf(h, "-d", "-h", "mail_version")
 
+    def tls_off(self, h) -> str | None:
+        """The security level when smtpd offers no TLS ("" = default none); None when
+        it does. A blank level falls back to the legacy smtpd_use_tls."""
+        lvl = (self._postconf(h, "-h", "smtpd_tls_security_level") or "").strip()
+        if lvl in ("", "none"):
+            if lvl == "" and (self._postconf(h, "-h", "smtpd_use_tls") or "").lower() \
+                    in ("yes", "true", "1"):
+                return None
+            return lvl
+        return None
+
     def openssl(self, h):
         r = h.run(["openssl", "version"], timeout=15)
         return (r.out or "").strip() if r.rc == 0 else None
@@ -547,6 +560,12 @@ class PostfixTls(Primitive):
         if (_ver(ver) or (0,)) < (3, 6):
             return False, Why("postfix_too_old", f"Postfix {ver} is older than 3.6",
                               version=ver)
+        if args["profile"].startswith("min-1.2"):
+            off = self.tls_off(h)            # #446: protocols do nothing without TLS
+            if off is not None:
+                return False, Why("postfix_tls_off", "Postfix does not use TLS "
+                                  f"(smtpd_tls_security_level = {off or '(default: none)'}); "
+                                  "turn TLS on first (postfix.tls.enable)", level=off)
         if args["profile"] == "add-x25519mlkem768":
             ossl = self.openssl(h)
             if (_ver(ossl) or (0,)) < (3, 5):
@@ -642,6 +661,175 @@ class PostfixTls(Primitive):
         return {"restored": state.get("saved") or {}}
 
 
+LE_LIVE = "/etc/letsencrypt/live"
+LE_DEPLOY = "/etc/letsencrypt/renewal-hooks/deploy"
+KEVWARD_HOOK = LE_DEPLOY + "/kevward-reload-postfix.sh"
+HOOK_BODY = "#!/bin/sh\n# kevward (#446): reload Postfix when certbot renews its certificate\n" \
+            "systemctl reload postfix\n"
+
+
+def _not_after(s: str) -> datetime | None:
+    m = re.search(r"notAfter=(.+)", s or "")
+    if not m:
+        return None
+    try:
+        return datetime.strptime(" ".join(m.group(1).split()), "%b %d %H:%M:%S %Y %Z") \
+            .replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+class PostfixTlsEnable(PostfixTls):
+    """Turn smtpd TLS on with the host's own certbot certificate (#446):
+    security level may, cert/key from /etc/letsencrypt/live/<name>/, protocols
+    >=TLSv1.2, and a certbot deploy hook that reloads Postfix. Never creates or
+    renews a certificate; refuses when none or more than one fits."""
+
+    def names(self, h) -> list[str]:
+        out = []
+        r = h.run(["hostname", "-f"], timeout=15)
+        for n in ((r.out or "").strip() if r.rc == 0 else "",
+                  self._postconf(h, "-h", "myhostname") or ""):
+            n = n.strip().rstrip(".").lower()
+            if n and n not in out:
+                out.append(n)
+        return out
+
+    def certificate(self, h) -> tuple[str | None, Why | None]:
+        """(name, None) for the one certificate to use, else (None, the reason)."""
+        names = self.names(h)
+        found = [n for n in names
+                 if os.path.exists(h.path(f"{LE_LIVE}/{n}/fullchain.pem"))
+                 and os.path.exists(h.path(f"{LE_LIVE}/{n}/privkey.pem"))]
+        if not found:
+            hn = names[0] if names else ""
+            return None, Why("tls_cert_not_found", f"no certbot certificate in {LE_LIVE}/ "
+                             f"for {' or '.join(names) or 'this host'}", hostname=hn)
+        valid, expired = [], []
+        now = datetime.now(timezone.utc)
+        for n in found:
+            r = h.run(["openssl", "x509", "-noout", "-enddate", "-in",
+                       h.path(f"{LE_LIVE}/{n}/fullchain.pem")], timeout=15)
+            na = _not_after(r.out) if r.rc == 0 else None
+            if na is None or na <= now:
+                expired.append((n, na.strftime("%Y-%m-%dT%H:%M:%SZ") if na else ""))
+            else:
+                valid.append(n)
+        if len(valid) > 1:
+            return None, Why("tls_cert_ambiguous", f"more than one certificate fits: "
+                             f"{', '.join(valid)}", names=valid)
+        if not valid:
+            n, na = expired[0]
+            return None, Why("tls_cert_expired", f"the certificate for {n} has expired"
+                             + (f" ({na})" if na else ""), name=n, not_after=na)
+        return valid[0], None
+
+    def targets(self, h, args) -> dict[str, str]:
+        name, why = self.certificate(h)
+        if name is None:
+            raise RemediateError(why)
+        return {"smtpd_tls_security_level": "may",
+                "smtpd_tls_cert_file": f"{LE_LIVE}/{name}/fullchain.pem",
+                "smtpd_tls_key_file": f"{LE_LIVE}/{name}/privkey.pem",
+                "smtpd_tls_mandatory_protocols": ">=TLSv1.2",
+                "smtpd_tls_protocols": ">=TLSv1.2"}
+
+    def existing_hook(self, h) -> str | None:
+        """A deploy hook (not kevward's) that already reloads Postfix."""
+        d = h.path(LE_DEPLOY)
+        for f in sorted(glob.glob(os.path.join(d, "*"))):
+            if os.path.basename(f) == os.path.basename(KEVWARD_HOOK) or not os.path.isfile(f):
+                continue
+            try:
+                body = open(f, errors="replace").read(65536)
+            except OSError:
+                continue
+            if re.search(r"reload\s+postfix|postfix\s+reload", body):
+                return "/" + os.path.relpath(f, h.root)
+        return None
+
+    def check(self, h, args):
+        ver = self.version(h)
+        if not ver:
+            return False, Why("postfix_missing", "Postfix is not installed")
+        if (_ver(ver) or (0,)) < (3, 6):
+            return False, Why("postfix_too_old", f"Postfix {ver} is older than 3.6",
+                              version=ver)
+        off = self.tls_off(h)
+        if off is None:
+            lvl = self._postconf(h, "-h", "smtpd_tls_security_level") or ""
+            return False, Why("postfix_tls_already_on", "Postfix already offers TLS "
+                              f"(smtpd_tls_security_level = {lvl or '(smtpd_use_tls)'})",
+                              level=lvl)
+        name, why = self.certificate(h)
+        if name is None:
+            return False, why
+        cert = f"{LE_LIVE}/{name}/fullchain.pem"
+        return True, Why("postfix_tls_off", f"TLS is off (smtpd_tls_security_level = "
+                         f"{off or '(default: none)'}); will use {cert}", level=off, cert=cert)
+
+    def plan(self, h, args):
+        p = super().plan(h, args)
+        if not self.existing_hook(h):
+            p["commands"].append(f"install -m 755 (systemctl reload postfix) {KEVWARD_HOOK}")
+            p["files_changed"].append(KEVWARD_HOOK)
+        return p
+
+    def apply(self, h, args):
+        done = super().apply(h, args)
+        hook = self.existing_hook(h)
+        done["hook"], done["hook_existing"] = None, hook
+        if not hook:
+            try:
+                path = h.path(KEVWARD_HOOK)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as fh:
+                    fh.write(HOOK_BODY)
+                os.chmod(path, 0o755)
+                done["hook"] = KEVWARD_HOOK
+            except OSError as e:
+                self._restore(h, done["saved"])
+                self._reload(h)
+                raise RemediateError(Why("postfix_check_failed", f"could not write the certbot "
+                                         f"hook, restored: {e}", error=str(e)[:200])) from None
+        return done
+
+    def verify(self, h, args):
+        try:
+            t = self.targets(h, args)
+        except RemediateError as e:
+            return False, e.args[0]
+        for k, v in t.items():
+            cur = self._postconf(h, "-h", k)
+            if cur != v:
+                return False, Why("postfix_current", f"{k} = {cur}", key=k, value=cur or "")
+        name = t["smtpd_tls_cert_file"].split("/")[-2]
+        x = h.run(["openssl", "x509", "-noout", "-subject", "-ext", "subjectAltName", "-in",
+                   h.path(t["smtpd_tls_cert_file"])], timeout=15)
+        if x.rc != 0 or name not in (x.out or "").lower():
+            return False, Why("tls_cert_not_found", f"the certificate does not name {name}",
+                              hostname=name)
+        s = h.run(["openssl", "s_client", "-starttls", "smtp", "-connect", "127.0.0.1:25",
+                   "-servername", name, "-brief"], timeout=30, input_="")
+        out = (s.out or "") + (s.err or "")
+        m = re.search(r"Protocol version:\s*(\S+)", out)
+        if not m:
+            return False, Why("postfix_check_failed", "STARTTLS on 127.0.0.1:25 did not "
+                              "complete", error=out.strip()[-200:])
+        return True, Why("postfix_tls_already_on", f"STARTTLS works ({m.group(1)}) with "
+                         f"{t['smtpd_tls_cert_file']}", level="may")
+
+    def undo(self, h, args, state):
+        r = super().undo(h, args, state)
+        if state.get("hook"):
+            try:
+                os.remove(h.path(state["hook"]))
+                r["hook_removed"] = state["hook"]
+            except FileNotFoundError:
+                pass
+        return r
+
+
 PRIMITIVES: dict[str, Primitive] = {p.key: p for p in (
     RepoMigrate("apt_base", "repo.migrate", "Move packages to a maintained repository",
                 {"migration": Arg(choices=("ondrej-php-to-sury",))}, "prepare"),
@@ -655,6 +843,9 @@ PRIMITIVES: dict[str, Primitive] = {p.key: p for p in (
     PostfixTls("postfix", "tls.set", "Tighten Postfix TLS (protocols, key exchange)",
                {"profile": Arg(choices=tuple(POSTFIX_PROFILES))}, "reduce",
                restarts=["postfix (reload)"]),
+    PostfixTlsEnable("postfix", "tls.enable",
+                     "Turn Postfix TLS on with the host's certbot certificate", {}, "reduce",
+                     restarts=["postfix (reload)"]),
     ServiceStop("common", "service.stop", "Stop and mask a service",
                 {"service": Arg(pattern=r"[A-Za-z0-9][A-Za-z0-9@._-]{0,80}")}, "avoid"),
 )}

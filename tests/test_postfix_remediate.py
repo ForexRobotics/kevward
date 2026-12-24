@@ -10,7 +10,8 @@ import pytest
 from kevward import primitives as pr
 from kevward import remediate as rm
 
-DEFAULTS = {"mail_version": "3.8.6", "smtpd_tls_mandatory_protocols": "!SSLv2, !SSLv3",
+DEFAULTS = {"mail_version": "3.8.6", "smtpd_tls_security_level": "may",
+            "smtpd_tls_mandatory_protocols": "!SSLv2, !SSLv3",
             "smtpd_tls_protocols": "!SSLv2, !SSLv3",
             "tls_eecdh_auto_curves": "X25519 X448 prime256v1 secp384r1 secp521r1"}
 
@@ -142,6 +143,132 @@ def test_pqc_actions_map_to_pqc_compass_ids():
         "postfix.tls.min-1.2-mandatory": ["disable-legacy-tls@postfix"],
         "postfix.tls.min-1.2-all": ["disable-legacy-tls@postfix"],
         "postfix.tls.add-x25519mlkem768": ["postfix-pq-curves@generic"],
+        "postfix.tls.enable": ["enable-tls@postfix"],
     }
     for acts in ids.values():
         assert all(re.fullmatch(r"[a-z0-9][a-z0-9-]*@[a-z0-9][a-z0-9-]*", a) for a in acts)
+
+
+# --- #446: postfix.tls.enable ------------------------------------------------------------
+
+class TlsHost(Postfix):
+    """Postfix with TLS off, a certbot tree under root, and openssl x509 / s_client."""
+
+    def __init__(self, root, certs=("mail.example.jp",), fqdn="mail.example.jp",
+                 not_after="Mar  1 00:00:00 2099 GMT", san=None, starttls=True, **kw):
+        super().__init__(main={"smtpd_tls_security_level": ""}, **kw)
+        self.root, self.fqdn, self.not_after, self.starttls = root, fqdn, not_after, starttls
+        self.san = san
+        for n in certs:
+            d = root / "etc/letsencrypt/live" / n
+            d.mkdir(parents=True)
+            (d / "fullchain.pem").write_text("cert")
+            (d / "privkey.pem").write_text("key")
+        (root / "etc/letsencrypt/renewal-hooks/deploy").mkdir(parents=True)
+
+    def __call__(self, argv, timeout=None):
+        if argv[:2] == ["hostname", "-f"]:
+            self.calls.append(list(argv))
+            return SimpleNamespace(rc=0, out=self.fqdn + "\n", err="")
+        if argv[:2] == ["openssl", "x509"]:
+            self.calls.append(list(argv))
+            if "-enddate" in argv:
+                return SimpleNamespace(rc=0, out=f"notAfter={self.not_after}\n", err="")
+            name = self.san or argv[-1].split("/")[-2]
+            return SimpleNamespace(rc=0, out=f"subject=CN = {name}\nDNS:{name}\n", err="")
+        if argv[:2] == ["openssl", "s_client"]:
+            self.calls.append(list(argv))
+            out = "Protocol version: TLSv1.3\n" if self.starttls else "connect:errno=111\n"
+            return SimpleNamespace(rc=0 if self.starttls else 1, out="", err=out)
+        if argv[:3] == ["postconf", "-h", "myhostname"]:
+            self.calls.append(list(argv))
+            return SimpleNamespace(rc=0, out=self.main.get("myhostname", self.fqdn), err="")
+        return super().__call__(argv, timeout)
+
+
+def tls_host(tmp_path, **kw):
+    pf = TlsHost(tmp_path, **kw)
+    h = rm.Host(root=str(tmp_path), codename="noble", runner=pf, installed={})
+    h.state_dir = rm.Path(str(tmp_path / "state"))
+    return pf, h
+
+
+HOOK = "etc/letsencrypt/renewal-hooks/deploy/kevward-reload-postfix.sh"
+
+
+def test_enable_apply_verify_undo(tmp_path):
+    pf, h = tls_host(tmp_path)
+    r = rm.REMEDIATIONS["postfix.tls.enable"]
+    ok, why = r.check(h)
+    assert ok and why.code == "postfix_tls_off"
+    assert why.args["cert"] == "/etc/letsencrypt/live/mail.example.jp/fullchain.pem"
+    plan = r.plan(h)
+    assert "/etc/letsencrypt/renewal-hooks/deploy/kevward-reload-postfix.sh" in \
+        plan["files_changed"]
+    res = rm.execute(r.id, h)
+    assert pf.main["smtpd_tls_security_level"] == "may"
+    assert pf.main["smtpd_tls_key_file"] == "/etc/letsencrypt/live/mail.example.jp/privkey.pem"
+    assert pf.main["smtpd_tls_protocols"] == pf.main["smtpd_tls_mandatory_protocols"] \
+        == ">=TLSv1.2"
+    hook = tmp_path / HOOK
+    assert "systemctl reload postfix" in hook.read_text()
+    assert hook.stat().st_mode & 0o777 == 0o755
+    assert res["verified"]
+    assert any(c[:2] == ["openssl", "s_client"] for c in pf.calls)
+    assert r.check(h)[1].code == "postfix_tls_already_on"
+    rm.execute(r.id, h, undo=True)
+    assert pf.main == {"smtpd_tls_security_level": ""} and not hook.exists()
+
+
+def test_enable_keeps_existing_hook(tmp_path):
+    pf, h = tls_host(tmp_path)
+    own = tmp_path / "etc/letsencrypt/renewal-hooks/deploy/reload-postfix.sh"
+    own.write_text("#!/bin/sh\nsystemctl reload postfix\n")
+    r = rm.REMEDIATIONS["postfix.tls.enable"]
+    assert all("kevward-reload-postfix" not in f for f in r.plan(h)["files_changed"])
+    rm.execute(r.id, h)
+    assert not (tmp_path / HOOK).exists()
+    rm.execute(r.id, h, undo=True)
+    assert own.exists()                      # never touches someone else's hook
+
+
+@pytest.mark.parametrize("kw, code", [
+    ({"certs": ()}, "tls_cert_not_found"),
+    ({"certs": ("other.example.jp",)}, "tls_cert_not_found"),
+    ({"not_after": "Jan  1 00:00:00 2020 GMT"}, "tls_cert_expired"),
+])
+def test_enable_certificate_refusals(tmp_path, kw, code):
+    _, h = tls_host(tmp_path, **kw)
+    ok, why = rm.REMEDIATIONS["postfix.tls.enable"].check(h)
+    assert not ok and why.code == code
+
+
+def test_enable_ambiguous_when_fqdn_and_myhostname_differ(tmp_path):
+    pf, h = tls_host(tmp_path, certs=("mail.example.jp", "mx.example.jp"))
+    pf.main["myhostname"] = "mx.example.jp"
+    ok, why = rm.REMEDIATIONS["postfix.tls.enable"].check(h)
+    assert not ok and why.code == "tls_cert_ambiguous"
+    assert why.args["names"] == ["mail.example.jp", "mx.example.jp"]
+
+
+def test_enable_already_on_and_min12_needs_tls(tmp_path):
+    pf, h = tls_host(tmp_path)
+    for rid in ("postfix.tls.min-1.2-mandatory", "postfix.tls.min-1.2-all"):
+        ok, why = rm.REMEDIATIONS[rid].check(h)
+        assert not ok and why.code == "postfix_tls_off" and why.args["level"] == ""
+    pf.main["smtpd_tls_security_level"] = "encrypt"
+    ok, why = rm.REMEDIATIONS["postfix.tls.enable"].check(h)
+    assert not ok and why.code == "postfix_tls_already_on" and why.args["level"] == "encrypt"
+    pf.main["smtpd_tls_security_level"] = ""
+    pf.main["smtpd_use_tls"] = "yes"         # legacy switch still counts as on
+    assert rm.REMEDIATIONS["postfix.tls.enable"].check(h)[1].code == "postfix_tls_already_on"
+    assert rm.REMEDIATIONS["postfix.tls.min-1.2-all"].check(h)[0]
+
+
+def test_enable_verify_fails_without_starttls(tmp_path):
+    pf, h = tls_host(tmp_path, starttls=False)
+    with pytest.raises(rm.RemediateError) as e:
+        rm.execute("postfix.tls.enable", h)
+    res = e.value.args[1]
+    assert not res["verified"] and res["undo_available"]
+    assert "STARTTLS" in res["verify"]
