@@ -142,8 +142,10 @@ class Remediation:
     treatment: str | None = None
     next: str | None = None
     cves: list[str] = field(default_factory=list)   # CVEs this fix answers
-    # PQC Compass action ids this fix carries out (#434); filled when the ids
-    # are fixed on the pqc-compass side.
+    # PQC Compass actions this fix carries out, as "<id>@<variant>" (#439):
+    # the action's stable id and its variant (which service it is for), as in
+    # pqc-compass's docs/json-schema.md (0.7.0+). One action may map to several
+    # fixes (the console offers them side by side).
     pqc_actions: list[str] = field(default_factory=list)
     source: str | None = None     # where a rule came from (rule-based fixes, #423)
 
@@ -279,6 +281,7 @@ REMEDIATIONS: dict[str, Remediation] = {r.id: r for r in (
         title="Postfix: require TLS 1.2 or later where TLS is mandatory",
         risk="low", plugin="postfix", primitive="tls.set",
         args={"profile": "min-1.2-mandatory"}, treatment="reduce",
+        pqc_actions=["disable-legacy-tls@postfix"],
         summary="smtpd_tls_mandatory_protocols = >=TLSv1.2 (submission and other ports "
                 "where TLS is required). postfix check, then reload; restored "
                 "automatically if either fails."),
@@ -287,6 +290,7 @@ REMEDIATIONS: dict[str, Remediation] = {r.id: r for r in (
         title="Postfix: TLS 1.2 or later everywhere, including port 25",
         risk="medium", plugin="postfix", primitive="tls.set",
         args={"profile": "min-1.2-all"}, treatment="reduce",
+        pqc_actions=["disable-legacy-tls@postfix"],
         summary="Also smtpd_tls_protocols = >=TLSv1.2: senders that only speak TLS 1.0 / "
                 "1.1 will deliver to port 25 in plain text instead. postfix check, then "
                 "reload; restored automatically if either fails."),
@@ -295,13 +299,14 @@ REMEDIATIONS: dict[str, Remediation] = {r.id: r for r in (
         title="Postfix: offer the post-quantum key exchange X25519MLKEM768",
         risk="low", plugin="postfix", primitive="tls.set",
         args={"profile": "add-x25519mlkem768"}, treatment="reduce",
+        pqc_actions=["postfix-pq-curves@generic"],
         summary="Puts X25519MLKEM768 first in tls_eecdh_auto_curves (OpenSSL 3.5 or later). "
                 "postfix check, then reload; restored automatically if either fails."),
     Remediation(
         id="kernel.mitigate.tls-module",
-        title="Keep the kernel tls module from loading (Dirty Wrap mitigation)",
+        title="Keep the kernel tls module from loading (Dirty Wrap and other kTLS flaws)",
         risk="low", plugin="kernel", primitive="module.block", args={"module": "tls"},
-        treatment="reduce", cves=["CVE-2026-145930"],
+        treatment="reduce", cves=["CVE-2026-145930", "CVE-2026-23240"],
         summary="Writes /etc/modprobe.d/kevward-tls.conf with 'install tls /bin/false'. "
                 "Refused when nginx uses kernel TLS or tls is in use. A loaded module "
                 "stays until the next reboot."),

@@ -326,5 +326,6 @@ def test_treatment_next_and_cves(tmp_path):
     assert ids["apt.remove.unused-mod-php"]["treatment"] == "avoid"
     assert ids["kernel.mitigate.tls-module"]["treatment"] == "reduce"
     assert rm.for_cve("CVE-2026-145930") == ["kernel.mitigate.tls-module"]
+    assert rm.for_cve("CVE-2026-23240") == ["kernel.mitigate.tls-module"]
     assert rm.for_cve("CVE-2026-151113") == ["apt.remove.unused-mod-php"]
     assert rm.dry_run("kernel.mitigate.tls-module", h)["treatment"] == "reduce"

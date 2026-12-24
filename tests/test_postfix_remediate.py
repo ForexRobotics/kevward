@@ -128,7 +128,20 @@ def test_not_applicable(pf, rid, code):
 
 def test_list_fields_and_bounded_profile():
     d = rm.REMEDIATIONS["postfix.tls.min-1.2-all"].describe(host(Postfix()))
-    assert d["pqc_actions"] == [] and d["restarts"] == ["postfix (reload)"]
+    assert d["pqc_actions"] == ["disable-legacy-tls@postfix"]
+    assert d["restarts"] == ["postfix (reload)"]
     assert d["risk"] == "medium"
     with pytest.raises(pr.ArgError):
         pr.get_primitive("postfix", "tls.set").validate({"profile": "smtpd_banner=x"})
+
+
+def test_pqc_actions_map_to_pqc_compass_ids():
+    import re
+    ids = {r.id: r.pqc_actions for r in rm.REMEDIATIONS.values() if r.pqc_actions}
+    assert ids == {
+        "postfix.tls.min-1.2-mandatory": ["disable-legacy-tls@postfix"],
+        "postfix.tls.min-1.2-all": ["disable-legacy-tls@postfix"],
+        "postfix.tls.add-x25519mlkem768": ["postfix-pq-curves@generic"],
+    }
+    for acts in ids.values():
+        assert all(re.fullmatch(r"[a-z0-9][a-z0-9-]*@[a-z0-9][a-z0-9-]*", a) for a in acts)
