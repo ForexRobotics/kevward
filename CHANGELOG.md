@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- cve.check / remediate (#441): CVE-2026-23240 (use-after-free in the kernel
+  tls module's TX worker; Ubuntu: fix still needed on jammy and noble) gets
+  the same condition and fix as Dirty Wrap — `not_applicable` where the tls
+  module cannot load, and `kernel.mitigate.tls-module` in `remediations`.
 - remediate (#439): `pqc_actions` filled with PQC Compass's action ids, as
   `"<id>@<variant>"` (pqc-compass 0.7.0): `disable-legacy-tls@postfix` for
   `postfix.tls.min-1.2-mandatory` and `postfix.tls.min-1.2-all`,

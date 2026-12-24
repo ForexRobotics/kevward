@@ -198,3 +198,17 @@ def test_dirty_wrap_links_tls_mitigation():
     assert r["remediations"] == ["kernel.mitigate.tls-module"]
     h.checks["kernel_module_tls"] = lambda: {"check": "x", "result": "unknown", "detail": ""}
     assert cc.check(["CVE-2026-145930"], h)[0]["verdict"] == "vulnerable"
+
+
+def test_cve_2026_23240_links_tls_mitigation():
+    """#441: another tls-module flaw; same condition and fix as Dirty Wrap."""
+    data = {"packages": [{"name": "linux", "statuses": [
+        {"release_codename": "noble", "status": "needed", "description": ""}]}]}
+    blocked = {"check": "kernel module tls can load", "result": "no", "detail": "blocked"}
+    h = www(installed={"linux": [("linux-image-6.8.0-51-generic", "6.8.0-51.52")]},
+            fetch=lambda c: data, checks={"kernel_module_tls": lambda: blocked})
+    r = cc.check(["CVE-2026-23240"], h)[0]
+    assert r["verdict"] == "not_applicable"
+    assert r["remediations"] == ["kernel.mitigate.tls-module"]
+    h.checks["kernel_module_tls"] = lambda: {"check": "x", "result": "yes", "detail": ""}
+    assert cc.check(["CVE-2026-23240"], h)[0]["verdict"] == "vulnerable"
