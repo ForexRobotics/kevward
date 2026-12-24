@@ -87,6 +87,9 @@ class Host:
     installed: dict[str, str] | None = None      # package → version
     # unit → (is-active, is-enabled)
     service_state: dict[str, tuple[str, str]] = field(default_factory=dict)
+    # PHP versions the web server config points at; None = read it (#452)
+    php_referenced: set[str] | None = None
+    php_referenced_read: bool = False
 
     def path(self, p: str) -> str:
         return os.path.join(self.root, p.lstrip("/"))
@@ -324,6 +327,17 @@ REMEDIATIONS: dict[str, Remediation] = {r.id: r for r in (
         summary="Writes /etc/modprobe.d/kevward-tls.conf with 'install tls /bin/false'. "
                 "Refused when nginx uses kernel TLS or tls is in use. A loaded module "
                 "stays until the next reboot."),
+) + tuple(
+    Remediation(
+        id=f"php.fpm.stop-unused-{v}",
+        title=f"Stop php{v}-fpm: running, but the web server does not use it",
+        risk="low", plugin="php", primitive="fpm.stop-unused", args={"version": v},
+        treatment="avoid",
+        summary=f"Stops and masks php{v}-fpm.service. Only when nginx / Apache do not "
+                f"reference PHP {v} (their configuration is read; refused when it cannot "
+                "be). Undo unmasks it and starts it again if it was running. Anything else "
+                "that talks to its socket stops working.")
+    for v in ("7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5")
 )}
 
 

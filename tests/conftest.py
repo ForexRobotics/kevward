@@ -43,3 +43,11 @@ def _no_host_state(request, monkeypatch):
         monkeypatch.setattr(apply_history, "record_run", lambda *a, **k: None)
         # nor fetch nodejs.org / php.net release lists (#153, #398)
         monkeypatch.setattr(upstream, "_get_json", lambda url, name, timeout=10: [])
+
+
+@pytest.fixture(autouse=True)
+def _no_package_downloads(monkeypatch):
+    """Never `apt-get download` a real package in tests (#452)."""
+    from kevward.integrations import deb_changelog
+
+    monkeypatch.setattr(deb_changelog, "fetch_entries", lambda *a, **k: None)

@@ -91,10 +91,14 @@ def test_check_disabled_and_revision_only_updates_do_not_fetch():
     changes = _apt.parse_inst(_sim(["php8.3-fpm"]))
     _apt.classify_changes(changes, [], False, php_fetch=fetch)
     assert calls == [] and not changes[0]["security"]
-    # Same upstream version, new packaging revision: nothing to look up.
+    # Same upstream version, new packaging revision: php.net has nothing to say;
+    # the package changelog is read instead (#452).
+    logs = []
     changes = _apt.parse_inst(_sim(["php8.3-fpm"], new="8.3.36-2+ubuntu22.04.1+deb.sury.org+1"))
-    _apt.classify_changes(changes, [], True, php_fetch=fetch)
+    _apt.classify_changes(changes, [], True, php_fetch=fetch,
+                          php_changelog=lambda *a: logs.append(a) or [])
     assert calls == [] and "security_unchecked" not in changes[0]
+    assert logs and logs[0][0] == "php8.3-fpm" and not changes[0]["security"]
     # Ubuntu -security PHP is already security; never looked up.
     changes = _apt.parse_inst(_sim(["php8.1-fpm"], origin="Ubuntu:22.04/jammy-security [amd64]",
                                    cur="8.1.2-1ubuntu2.20", new="8.1.2-1ubuntu2.21"))

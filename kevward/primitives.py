@@ -499,6 +499,60 @@ class ServiceStop(Primitive):
         return {"restored": was}
 
 
+class PhpFpmStopUnused(ServiceStop):
+    """php<v>-fpm only when the web server does not use it (#452). The service
+    name is derived from a fixed list of versions, never passed in."""
+
+    def _args(self, args):
+        return {"service": f"php{args['version']}-fpm"}
+
+    def validate_more(self, args):
+        return None
+
+    @staticmethod
+    def referenced(h):
+        if not h.php_referenced_read:
+            h.php_referenced_read = True
+            if h.php_referenced is None and h.root == "/":
+                from .plugins import _webserve as ws
+                from .util import have
+                n = have("nginx")
+                a = ws.apache_conf_text()
+                h.php_referenced = ws.referenced_versions(ws.nginx_dump() if n else None, a,
+                                                          n, a is not None)
+        return h.php_referenced
+
+    def check(self, h, args):
+        u = self.unit(self._args(args))
+        active, enabled = h.unit(u)
+        if active != "active":
+            return False, Why("service_state", f"{u} is {active} / {enabled}", service=u,
+                              active=active, enabled=enabled)
+        refs = self.referenced(h)
+        if refs is None:
+            return False, Why("webserver_config_unreadable", "the web server configuration "
+                              f"could not be read, so whether {u} is used is unknown",
+                              service=u)
+        if args["version"] in refs:
+            return False, Why("php_fpm_in_use", f"the web server uses PHP {args['version']}",
+                              service=u, version=args["version"])
+        return True, Why("php_fpm_unused", f"{u} is running but nginx / Apache reference "
+                         f"PHP {', '.join(sorted(refs)) or 'none'}", service=u,
+                         version=args["version"], referenced=sorted(refs))
+
+    def plan(self, h, args):
+        return super().plan(h, self._args(args))
+
+    def apply(self, h, args):
+        return super().apply(h, self._args(args))
+
+    def verify(self, h, args):
+        return super().verify(h, self._args(args))
+
+    def undo(self, h, args, state):
+        return super().undo(h, self._args(args), state)
+
+
 # --- postfix: tls.set -----------------------------------------------------------------------
 
 PQ_GROUP = "X25519MLKEM768"
@@ -846,6 +900,10 @@ PRIMITIVES: dict[str, Primitive] = {p.key: p for p in (
     PostfixTlsEnable("postfix", "tls.enable",
                      "Turn Postfix TLS on with the host's certbot certificate", {}, "reduce",
                      restarts=["postfix (reload)"]),
+    PhpFpmStopUnused("php", "fpm.stop-unused",
+                     "Stop and mask a PHP-FPM the web server does not use",
+                     {"version": Arg(choices=("7.4", "8.0", "8.1", "8.2", "8.3", "8.4",
+                                              "8.5"))}, "avoid"),
     ServiceStop("common", "service.stop", "Stop and mask a service",
                 {"service": Arg(pattern=r"[A-Za-z0-9][A-Za-z0-9@._-]{0,80}")}, "avoid"),
 )}

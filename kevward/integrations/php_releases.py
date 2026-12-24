@@ -140,7 +140,48 @@ def fetch_releases(branch: str, timeout: float = 8.0) -> dict[str, bool] | None:
     return parsed
 
 
-def classify(changes: list[dict], fetch=fetch_releases) -> None:
+def _not_ubuntu(origin: str) -> bool:
+    names = [part.strip().split(":", 1)[0]
+             for part in re.sub(r"\s*\[[^\]]*\]\s*$", "", origin or "").split(",")
+             if part.strip()]
+    return bool(names) and "Ubuntu" not in names
+
+
+def classify_revisions(changes: list[dict], changelog=None) -> None:
+    """#452: a revision-only update of a branch PHP package from a non-Ubuntu origin
+    (Surý: ``8.1.34-14 → 8.1.34-20``) is a security update when the new package's
+    changelog names CVEs since the installed revision. One changelog per branch and
+    version; every package of that group gets the verdict. Mutates ``changes``."""
+    if changelog is None:
+        from .deb_changelog import changelog_cves as changelog
+    groups: dict[tuple[str, str, str], list[dict]] = {}
+    for c in changes:
+        if c.get("security"):
+            continue
+        branch = php_branch(c.get("pkg", ""))
+        cur, new = upstream_version(c.get("cur", "")), upstream_version(c.get("new", ""))
+        if not branch or not cur or cur != new or c.get("cur") == c.get("new"):
+            continue
+        if not _not_ubuntu(c.get("origin", "")):
+            continue
+        groups.setdefault((branch, c["cur"], c["new"]), []).append(c)
+    for (branch, cur, new), group in groups.items():
+        names = [c["pkg"] for c in group]
+        pkg = f"php{branch}-common" if f"php{branch}-common" in names else names[0]
+        cves = changelog(pkg, cur, new)
+        for c in group:
+            if cves is None:
+                c.setdefault("security_unchecked", (
+                    f"security status unchecked: the changelog of {pkg} {new} could not "
+                    "be read"))
+            elif cves:
+                c["security"] = True
+                c["cves"] = cves
+                c["security_why"] = (f"its changelog lists {', '.join(cves)} since "
+                                     f"{cur} ({pkg} {new})")
+
+
+def classify(changes: list[dict], fetch=fetch_releases, changelog=None) -> None:
     """Mark pending PHP upgrades that contain a PHP security release.
 
     For each non-security change of a branch-specific PHP package whose
@@ -178,3 +219,4 @@ def classify(changes: list[dict], fetch=fetch_releases) -> None:
                 f"PHP {', '.join(sec)} {verb} (php.net), although the apt origin "
                 "is not a security pocket")
             c["url"] = announcement_url(sec[-1])
+    classify_revisions(changes, changelog)

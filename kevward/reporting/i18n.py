@@ -118,6 +118,7 @@ JA: dict[str, str] = {
         "カタログ: {size} 件 · 一致: <b>{matches}</b> · ランサムウェア関連: "
         "<b>{ransomware}</b>",
     " · <b>{n}</b> applicable here": " · 該当 <b>{n}</b>",
+    " · {n} possible": " · 可能性あり {n}",
     " · {n} already fixed": " · 修正済み {n}",
     " · {n} n/a by host config": " · 対象外（設定） {n}",
     " · {n} n/a for this release": " · 対象外（リリース） {n}",
@@ -437,6 +438,7 @@ DE: dict[str, str] = {
         '<b>{ransomware}</b>',
     ' · <b>{n}</b> applicable here':
         ' · <b>{n}</b> betreffen diesen Host',
+    ' · {n} possible': ' · {n} möglich',
     ' · {n} already fixed':
         ' · {n} bereits behoben',
     ' · {n} n/a by host config':

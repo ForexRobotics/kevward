@@ -76,6 +76,9 @@ def php_findings(
                     + "Upstream security fixes end " + eol + "; a PPA or distro may "
                     "backport longer, check the origin. Plan a move to a supported branch."),
             current_version=v,
+            # #452: a running FPM the web server does not use can just be stopped
+            remediation=(f"php.fpm.stop-unused-{v}" if v in running and referenced is not None
+                         and v not in referenced else None),
         ))
     if referenced is not None and running:
         unused = [v for v in running if v not in referenced]
@@ -89,7 +92,9 @@ def php_findings(
                       + ", ".join(unused),
                 detail=f"nginx/Apache reference PHP {shown}. If nothing else uses "
                        "them, `systemctl disable --now php"
-                       + "-fpm php".join(unused) + "-fpm` reduces attack surface.",
+                       + "-fpm php".join(unused) + "-fpm` reduces attack surface "
+                       "(remediation php.fpm.stop-unused-<version>).",
+                remediation=(f"php.fpm.stop-unused-{unused[0]}" if len(unused) == 1 else None),
             ))
     if referenced and autoremove is not None:
         doomed = set(autoremove)

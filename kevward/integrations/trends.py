@@ -333,6 +333,7 @@ def matching_trends(
         "version_aware": version_aware_ran,
         "applicable_count": _count("applicable"),
         "fixed_count": _count("fixed"),
+        "possible_count": _count("possible"),      # #452: shown even when 0
         "unchecked_count": _count("unchecked"),
         # Not counted in not_applicable_count (config): a separate number so a
         # reader can see how many rows Ubuntu's release data ruled out (#74).
