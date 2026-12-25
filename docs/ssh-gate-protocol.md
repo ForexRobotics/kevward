@@ -174,6 +174,35 @@ kevward's own defences at a glance: the `inet kevward` blocklist and fail2ban.
   count, from `fail2ban-client get sshd …`; absent when unreadable;
   `bantime` `-1` = permanent.
 
+## Unheard Bell: `backup.*` (0.42.0+, #455)
+
+Backups and restores are Unheard Bell's (`unheardbell`, a separate package).
+kevward relays every `backup.*` request unparsed to
+`<[backup] path> ssh-gate --role <read|operate>` (one JSON line on stdin,
+one line back, byte for byte), exactly like `truthgate.*`. Unheard Bell
+decides what each role may do, runs its own jobs (`backup.job.get`) and checks
+a restore's `expect` against its preview's `plan.hash`.
+
+- `[backup] path` (default `/usr/local/sbin/unheardbell`) is host-only and is
+  checked before every call (root-owned, not writable by group/others, the
+  same as truthgate's path): `not_installed` / `forbidden` otherwise.
+- Environment: `UNHEARDBELL_GATE_CLIENT`, `UNHEARDBELL_GATE_ROLE`,
+  `UNHEARDBELL_GATE_KEY_ID`. The read role runs as the console user, the
+  operate role as root (as kevward's own gate does).
+- Limits: `[backup] timeout_s` (30) per op; `timeout` when exceeded.
+- `gate.capabilities` → `products.unheardbell`: the data of
+  `backup.capabilities` (5 s limit), e.g. `{version, protocol, schema_version,
+  role, ops}`; absent when it is not installed, unsafe or silent.
+- ops (Unheard Bell 0.2.0): read `backup.capabilities`, `backup.status`,
+  `backup.list {product}`; operate `backup.run {products?}`, `backup.verify`,
+  `backup.restore.preview {product, snapshot?}`, `backup.restore.apply
+  {product, snapshot, expect}`, `backup.job.get {id}`. See Unheard Bell's docs.
+- kevward's report reads `unheardbell status`: LOW when a product has no
+  successful backup for `[backup] max_age_h` (26), MEDIUM when its last run
+  failed or it never succeeded, LOW when its last verify failed or is older
+  than 8 days, LOW when no product is configured. `report.json` has `backup`
+  (the status as read).
+
 ## OS upgrade diagnosis: `upgrade.check` (0.41.0+, #449)
 
 Read-only: what an Ubuntu LTS release upgrade would change on this host.
@@ -207,7 +236,7 @@ kevward never runs the upgrade.
 | `conffiles` | `modified_conffiles`(count), `no_modified_conffiles` |
 | `disk.root` / `disk.boot` | `disk_free`(free_gib, need_gib), `boot_free`(free_mib, need_mib), `disk_unknown` |
 | `reboot` | `reboot_needed`(window), `truthgate_lockdown`(mode) |
-| `backup` | `backup_missing`, `backup_unverified` |
+| `backup` | `backup_recent`(products, max_age_h), `backup_stale`(products, max_age_h), `backup_no_products` (from Unheard Bell's status, 0.42.0+), else `backup_missing`, `backup_unverified` |
 | `services` | `running_services`(count) — the units to check after each step |
 
 ## PQC Compass: `pqc.*` (#356)

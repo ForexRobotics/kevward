@@ -615,9 +615,25 @@ def check_services(env: Env) -> dict:
                 "(systemctl --failed, and the application itself)", units, count=len(units))
 
 
-def check_backup(env: Env) -> dict:
-    """frbackup / restic is not wired in yet (#449): say so instead of guessing."""
-    if shutil.which("restic") or os.path.exists(env.path("/etc/frbackup")):
+def check_backup(env: Env, cfg=None, status=None) -> dict:
+    """Unheard Bell's status when it is installed (#455); otherwise whether any
+    backup tool is there at all."""
+    from .integrations import unheardbell as ub
+
+    if cfg is not None:
+        st = status(cfg) if status else (ub.status(cfg) if env.root == "/" else None)
+        if st is not None:
+            s, code, args = ub.summary(st, cfg)
+            text = {"backup_recent": "Unheard Bell backed up every product in the last "
+                                     f"{args.get('max_age_h')} h",
+                    "backup_stale": "No recent Unheard Bell backup of "
+                                    f"{', '.join(args.get('products', []))}: run "
+                                    "`unheardbell run` before upgrading",
+                    "backup_no_products": "Unheard Bell backs up no product yet"}.get(
+                        code, code)
+            return item("backup", s, code, text, **args)
+    if shutil.which("restic") or shutil.which("unheardbell") \
+            or os.path.exists(env.path("/etc/unheardbell")):
         return item("backup", "warn", "backup_unverified", "A backup tool is installed; "
                     "confirm a recent backup of the databases and /etc before upgrading")
     return item("backup", "action", "backup_missing", "No backup tool found: take a backup "
@@ -661,7 +677,7 @@ def diagnose(cfg=None, *, target: str = DEFAULT_TARGET, env: Env | None = None,
         items.append(check_conffiles(env))
         items += check_disk(env)
         items.append(check_reboot(cfg, env))
-        items.append(check_backup(env))
+        items.append(check_backup(env, cfg))
         items.append(check_services(env))
     items.sort(key=lambda i: -_RANK[i["status"]])
     return {"schema_version": SCHEMA_VERSION, "kevward": __version__,

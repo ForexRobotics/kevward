@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- unheardbell (#455): Unheard Bell, the separate backup and restore tool.
+  ssh-gate relays `backup.*` unparsed to `unheardbell ssh-gate --role
+  <role>` (like `truthgate.*`); `gate.capabilities` → `products.unheardbell`
+  from `backup.capabilities`. New host-only table `[backup]`: `path`
+  (default `/usr/local/sbin/unheardbell`, checked before each run),
+  `timeout_s` (30), `capabilities_timeout_s` (5), `max_age_h` (26). The
+  report reads `unheardbell status`: LOW for no successful backup in
+  `max_age_h`, MEDIUM for a failed or never-successful product, LOW for a
+  failed or 8-day-old verify, LOW when no product is configured; `report.json`
+  gains `backup`. `upgrade-check`'s backup item uses the same status
+  (`backup_recent` / `backup_stale` / `backup_no_products`).
+
 ## 0.41.1
 
 - php (#452): a revision-only update of a Surý PHP package (packages.sury.org,
