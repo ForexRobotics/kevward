@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- correlation (#458): two findings no single check could make.
+  - **KEV under attack**: a service with an unfixed CISA KEV CVE (applicable:
+    HIGH, possible: MEDIUM) while fail2ban has addresses banned in that
+    service's jails now (sshd also counts 20+ failed logins in 24 h). Areas:
+    sshd, nginx, apache, php, postfix, dovecot, exim. Names the CVEs and the
+    attacking addresses.
+  - **Outbound to an attacker** (with `report --audit`): HIGH for an
+    established outbound connection to an address that attacked this host
+    (banned by fail2ban now, in its ban history, or with failed SSH logins).
+  - The firewall allowlist always wins. Service `correlation`.
+
 ## 0.42.0
 
 - unheardbell (#455): Unheard Bell, the separate backup and restore tool.

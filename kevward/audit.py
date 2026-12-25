@@ -479,7 +479,8 @@ def check_connections(max_info: int = 15,
                       allow: list[OutboundRule] | None = None,
                       hits: dict[str, int] | None = None,
                       recognised: dict[str, int] | None = None,
-                      exe_of=None, proc_info=None) -> list[Finding]:
+                      exe_of=None, proc_info=None,
+                      peers: list | None = None) -> list[Finding]:
     """Established outbound + listeners via ``ss``. Inbound to our own listening
     ports is skipped (it is not a foothold signal).
 
@@ -529,6 +530,8 @@ def check_connections(max_info: int = 15,
             continue  # inbound to a local service — not this check's concern
         if not is_external_ip(phost):
             continue
+        if peers is not None:     # every external outbound socket (#458)
+            peers.append((proc, phost, pport))
         if proc in _SHELLS:
             out.append(_f(Severity.HIGH,
                           f"possible reverse shell: {proc or '?'} -> {phost}:{pport}",
@@ -1780,8 +1783,10 @@ def audit(allow_forced: list[str] | None = None,
            for e in errors]
     forced_hits: dict[str, int] = {p: 0 for p in (allow_forced or [])}
     recognised: dict[str, int] = {}
+    peers: list = []
     findings = (bad + check_reverse_ssh()
-                + check_connections(allow=rules, hits=hits, recognised=recognised)
+                + check_connections(allow=rules, hits=hits, recognised=recognised,
+                                    peers=peers)
                 + check_persistence(allow_forced, forced_hits)
                 + _check_proc_origin() + _check_pkg_integrity()
                 + _check_accounts() + _check_accepted_password() + _check_suid()
@@ -1802,6 +1807,7 @@ def audit(allow_forced: list[str] | None = None,
         notes["allowed_forced_hits"] = forced_hits
         # multipass / LXD sockets recognised as their own plumbing (#252)
         notes["recognised_sockets"] = recognised
+        notes["outbound_peers"] = peers           # #458: attacker reached back
     return findings
 
 

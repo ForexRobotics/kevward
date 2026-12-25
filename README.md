@@ -322,6 +322,49 @@ sudo kevward report --trends --audit -o report.html
 The indicators appear as their own section and their severities are reflected
 in the report's header counts.
 
+### Joining the dots: KEV, attackers and the host's own sockets
+
+kevward sees three things a single tool usually sees one at a time: which
+actively-exploited CVEs (CISA KEV) are still unfixed here, who is attacking
+the host (fail2ban, sshd), and which connections the host itself makes. The
+report puts them together in a **correlation** section:
+
+- **An unfixed KEV service under attack.** A service that has a KEV CVE
+  still `applicable` (HIGH) or `possible` (MEDIUM) here, while fail2ban has
+  addresses banned in that service's jails right now (for sshd, 20+ failed
+  logins in 24 hours also count). Services: sshd, nginx, Apache, PHP, Postfix,
+  Dovecot, Exim. The finding names the CVEs and the attacking addresses:
+  the thing you have not patched is the thing being hit, so patch or mitigate
+  it first. fail2ban's bans already feed `kevward firewall apply`.
+- **An outbound connection to an attacker** (with `--audit`). An established
+  connection from this host to an address that attacked it (banned by
+  fail2ban now, in fail2ban's ban history, or with failed SSH logins) is HIGH:
+  that is what a reverse shell or an implant's beacon looks like.
+
+The firewall allowlist (kevward's built-in floor plus `[firewall] allow`)
+always wins, and these findings change nothing on the host. A fail2ban jail
+only counts for the services it watches, so on a host where only the `sshd`
+jail runs, only sshd is correlated.
+
+## Backups: Unheard Bell (`unheardbell`)
+
+Unheard Bell is a separate
+backup and restore tool (restic, per-product manifests, an append-only store).
+kevward does not back anything up itself; when `unheardbell` is installed it:
+
+- reads `unheardbell status` for the report: LOW when a product has had no
+  successful backup for `[backup] max_age_h` (26 h), MEDIUM when its last
+  run failed or it never succeeded, LOW when its last verify failed or is
+  older than 8 days, LOW when no product is configured;
+- uses the same status for the backup item of `kevward upgrade-check`;
+- relays ssh-gate's `backup.*` ops unparsed to `unheardbell ssh-gate --role
+  <read|operate>` (like `truthgate.*`) and lists it under
+  `gate.capabilities` → `products.unheardbell`.
+
+`[backup] path` (default `/usr/local/sbin/unheardbell`) and the limits are
+host-only: never writable through ssh-gate or a signed policy, and the path
+is checked (root-owned, not writable by others) before every run.
+
 ## Before an OS release upgrade: `kevward upgrade-check`
 
 ```bash

@@ -615,6 +615,7 @@ def _cmd_report(args) -> Path:
                     findings=upd))
         except Exception:
             pass  # a version notice must never break a report
+    _peers: list = []          # outbound sockets seen by the audit (#458)
     if args.audit:
         from . import audit as ad
         notes: dict = {}
@@ -625,6 +626,7 @@ def _cmd_report(args) -> Path:
         result.audit_allowed_idle_detail = notes.get("allowed_outbound_idle_detail") or {}
         result.audit_allowed_forced = notes.get("allowed_forced_hits") or {}
         result.audit_recognised = notes.get("recognised_sockets") or {}
+        _peers = notes.get("outbound_peers") or []
         result.audit_rules = audit_rule_counts(cfg)
         try:   # an expected daily connection that stopped (#390)
             from .reporting.changes import load_previous as _lp
@@ -666,6 +668,24 @@ def _cmd_report(args) -> Path:
             result.services.append(_SR(service="firewall", present=True, findings=fwf))
     except Exception:
         pass
+    # Correlations (#458): an unfixed KEV service under attack; outbound to an attacker.
+    try:
+        from . import correlate as _cr
+        from .firewall import Allowlist
+        from .model import ServiceReport
+
+        _att = result.attackers or {}
+        _allow = Allowlist.build(cfg.firewall.allow)
+        _cf = _cr.kev_under_attack(((_att.get("trends") or {}).get("matches") or []),
+                                   _att.get("fail2ban"), _att.get("logwatch"), _allow)
+        if args.audit:
+            _cf += _cr.attacker_outbound(_peers, _att.get("fail2ban"), _att.get("logwatch"),
+                                         _allow)
+        if _cf:
+            result.services.append(ServiceReport(service="correlation", present=True,
+                                                 findings=_cf))
+    except Exception:
+        pass  # a correlation must never break a report
     # Unheard Bell backups (#455): stale, failed, not verified.
     try:
         from .integrations import unheardbell as _ub
