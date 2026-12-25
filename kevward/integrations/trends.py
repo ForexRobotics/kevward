@@ -322,8 +322,17 @@ def matching_trends(
             d["applicability_reason"] = composer_reason[e.cve]
         return d
 
+    def _final(cve: str) -> str:
+        """The applicability the table shows (#462): a 'possible' or 'unchecked'
+        CVE that the host's configuration rules out is counted as n/a (config)."""
+        lab = labels.get(cve, "possible")
+        if config_na.get(cve) and lab in ("possible", "unchecked", "not_applicable",
+                                          "na_release"):
+            return "not_applicable"
+        return lab
+
     def _count(v: str) -> int:
-        return sum(1 for x in labels.values() if x == v)
+        return sum(1 for e in hits if _final(e.cve) == v)
 
     return {
         "catalog_size": len(catalog),

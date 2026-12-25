@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- report (#462): the CISA KEV counts follow what the table shows — a
+  `possible` or `unchecked` CVE that the host's configuration rules out is
+  counted only as n/a (config), so "possible N" no longer counts rows listed
+  as n/a, and the counts add up to the matches.
+- report (#462): a Surý (non-Ubuntu) security update no longer says "no USN
+  published yet": it shows the CVEs from the package changelog and, when
+  Ubuntu has one for the same CVEs on this release, "related Ubuntu notice
+  (for Ubuntu's own build): USN-…" (`related_advisory` in report.json).
+- report (#462): firewall drops also show "about N per 24 h", which survives
+  the counter reset at a reboot.
+
 ## 0.43.0
 
 - correlation (#458): two findings no single check could make.

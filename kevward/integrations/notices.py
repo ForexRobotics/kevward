@@ -57,6 +57,46 @@ def match(data: dict | None, source: str, codename: str, version: str) -> dict |
     return None
 
 
+def related(data: dict | None, codename: str, cves: list[str]) -> str | None:
+    """Ubuntu's notice on ``codename`` that names any of ``cves`` (for a
+    non-Ubuntu build of the same source, #462). Pure."""
+    want = set(cves or [])
+    for n in (data or {}).get("notices") or []:
+        nid = str(n.get("id") or "") if isinstance(n, dict) else ""
+        if not _USN.match(nid) or codename not in (n.get("release_packages") or {}):
+            continue
+        ids = {c.get("id") if isinstance(c, dict) else c for c in n.get("cves") or []}
+        if want & ids:
+            return nid
+    return None
+
+
+def related_lookup(source: str, codename: str, cves: list[str]) -> str | None:
+    """``related`` over the cached (or freshly fetched) notices. Never raises."""
+    if not (_SAFE.match(source or "") and _SAFE.match(codename or "")):
+        return None
+    cp = _cache_file(source, codename)
+    rid = related(_read(cp, True), codename, cves)
+    if rid:
+        return rid
+    try:
+        data = fetch(source, codename)
+    except Exception:
+        return related(_read(cp, False), codename, cves)
+    if cp is not None:
+        try:
+            cp.write_text(json.dumps(data))
+        except OSError:
+            pass
+    return related(data, codename, cves)
+
+
+def _not_ubuntu(origin: str | None) -> bool:
+    names = [p.strip().split(":", 1)[0]
+             for p in re.sub(r"\s*\[[^\]]*\]\s*$", "", origin or "").split(",") if p.strip()]
+    return bool(names) and "Ubuntu" not in names
+
+
 def _cache_file(source: str, codename: str) -> Path | None:
     d = usn._write_dir()
     return (d / f"notices-{codename}-{source}.json") if d else None
@@ -157,6 +197,15 @@ def enrich(services, codename: str | None = None) -> None:
             for i, f in enumerate(svc.findings):
                 if (getattr(f.kind, "value", f.kind) != "security_update"
                         or not f.source_package or not f.fixed_version):
+                    continue
+                if _not_ubuntu(f.origin):
+                    # #462: a Surý build has no USN of its own; name Ubuntu's notice
+                    # for the same CVEs as related, keep the changelog's CVEs.
+                    if f.cves and done < MAX_LOOKUPS and time.monotonic() - start <= BUDGET_S:
+                        done += 1
+                        rid = related_lookup(f.source_package, codename, f.cves)
+                        if rid:
+                            svc.findings[i] = replace(f, related_advisory=rid)
                     continue
                 key = (f.source_package, f.fixed_version)
                 if key not in seen:

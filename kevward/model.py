@@ -86,6 +86,9 @@ class Finding:
     # The Ubuntu Security Notice this update is, and its CVEs (#390).
     advisory: str | None = None
     cves: list[str] = field(default_factory=list)
+    # A non-Ubuntu build (Surý): Ubuntu's own notice for the same CVEs, shown as
+    # related only — it is not the update itself (#462).
+    related_advisory: str | None = None
     # Of those CVEs (#393): Ubuntu's highest priority, and the CVSS attack
     # vectors ("network", "adjacent", "local", "physical"), most exposed first.
     priority: str | None = None

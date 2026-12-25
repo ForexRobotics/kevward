@@ -120,6 +120,17 @@ def _fw_window(since, generated_at: str, t: Translator = _EN) -> str:
             else t("{n} days", n=f"{hours / 24:.1f}"))
     return t("{label}, {span}", label=label, span=span)
 
+def _fw_hours(since, generated_at: str) -> float | None:
+    """Hours the drop counters cover; None when unknown."""
+    import datetime as _dt
+    try:
+        start = _dt.datetime.fromtimestamp(int(since), tz=_dt.timezone.utc)
+        hours = (_dt.datetime.fromisoformat(generated_at) - start).total_seconds() / 3600
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    return hours if hours > 0 else None
+
+
 _MAX_OLD = 12
 
 # Kept byte-for-byte as before (#180): it is also the catalog key.
@@ -202,6 +213,17 @@ def _finding_extra(f, t: Translator = _EN) -> str:
             bits.append(_esc(" / ".join(vec)))
         if getattr(f, "priority", None):
             bits.append(_esc(t("Ubuntu priority {p}", p=t(f.priority))))
+    elif getattr(f, "cves", None) and not adv:
+        # #462: a non-Ubuntu build (Surý): its CVEs come from the package changelog
+        cves = list(f.cves)
+        bits.append(_esc(t("CVEs from the package changelog: {cves}",
+                           cves=", ".join(cves[:_MAX_CVES])
+                           + (f" (+{len(cves) - _MAX_CVES})" if len(cves) > _MAX_CVES else ""))))
+        rel = getattr(f, "related_advisory", None)
+        if rel:
+            bits.append(t("related Ubuntu notice (for Ubuntu's own build): {link}",
+                          link=f"<a href='https://ubuntu.com/security/notices/{_esc(rel)}' "
+                               f"rel='noopener'>{_esc(rel)}</a>"))
     elif adv == "none":
         # #431: Ubuntu has no notice for this version yet; say why it is high
         pocket = (getattr(f, "origin", None) or "").rsplit("/", 1)[-1] or "-security"
@@ -660,6 +682,12 @@ def render(result: RunResult, lang: str | None = None) -> str:
         msg = "({n} entry)" if n == 1 else "({n} entries)"
         return f" <span style='font-size:12px'>{t(msg, n=f'{n:,}')}</span>"
 
+    def _fw_rate(total: int, hours: float | None, t) -> str:
+        """#462: a rate survives a reboot's counter reset; compare it day to day."""
+        if not hours or hours < 1:
+            return ""
+        return t(" · about <b>{n}</b> per 24 h", n=f"{round(total * 24 / hours):,}")
+
     fw_line = ""
     if fw:
         _tot = fw_drop_totals(fw)
@@ -673,6 +701,7 @@ def render(result: RunResult, lang: str | None = None) -> str:
                 evidence=f"{evidence:,}", evidence_size=_fw_size("blocklist4", "blocklist6"),
                 cidr=f"{cidr:,}", cidr_size=_fw_size("blockcidr4", "blockcidr6"),
                 total=f"{total:,}")
+            + _fw_rate(total, _fw_hours(att.get("firewall_since"), result.generated_at), t)
             + "</p>"
         )
 
