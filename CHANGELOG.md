@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.43.0
 
 - correlation (#458): two findings no single check could make.
   - **KEV under attack**: a service with an unfixed CISA KEV CVE (applicable:
