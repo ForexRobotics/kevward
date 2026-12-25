@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.42.0
 
 - unheardbell (#455): Unheard Bell, the separate backup and restore tool.
   ssh-gate relays `backup.*` unparsed to `unheardbell ssh-gate --role
