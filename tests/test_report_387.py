@@ -51,3 +51,14 @@ def test_weak_jail():
     assert t.endswith("(maxretry 10)")
     assert fb.weak_jail_findings({"total_failed": 3}) == []          # settings unreadable
     assert fb.weak_jail_findings(None) == []
+
+
+def test_possible_always_shown():
+    """#452: the legend explains 'possible'; the count is there even when 0."""
+    trends = {"kev_count": 1867, "match_count": 49, "applicable_count": 0, "fixed_count": 20,
+              "unchecked_count": 0, "items": [], "version_aware": True}
+    assert " · 0 possible · 20 already fixed" in render(_result(attackers={"trends": trends}))
+    ja = render(_result(attackers={"trends": trends}), lang="ja")
+    assert "該当 <b>0</b> · 可能性あり 0 · 修正済み 20" in ja
+    trends["possible_count"] = 2
+    assert " · 2 possible" in render(_result(attackers={"trends": trends}))

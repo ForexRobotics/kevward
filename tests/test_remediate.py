@@ -329,3 +329,50 @@ def test_treatment_next_and_cves(tmp_path):
     assert rm.for_cve("CVE-2026-23240") == ["kernel.mitigate.tls-module"]
     assert rm.for_cve("CVE-2026-151113") == ["apt.remove.unused-mod-php"]
     assert rm.dry_run("kernel.mitigate.tls-module", h)["treatment"] == "reduce"
+
+
+# --- #452: php.fpm.stop-unused -------------------------------------------------------------
+
+def _fpm_host(active="active", refs=frozenset({"8.3"})):
+    calls = []
+
+    def runner(argv, timeout=None):
+        calls.append(argv)
+        if argv[:2] == ["systemctl", "is-active"]:
+            return SimpleNamespace(rc=0, out=active, err="")
+        if argv[:2] == ["systemctl", "is-enabled"]:
+            return SimpleNamespace(rc=0, out="enabled", err="")
+        return SimpleNamespace(rc=0, out="", err="")
+
+    h = rm.Host(root="/nonexistent", codename="jammy", runner=runner, installed={},
+                php_referenced=None if refs is None else set(refs), php_referenced_read=True)
+    return h, calls
+
+
+def test_fpm_stop_unused_checks():
+    r = rm.REMEDIATIONS["php.fpm.stop-unused-8.1"]
+    h, _ = _fpm_host()
+    ok, why = r.check(h)
+    assert ok and why.code == "php_fpm_unused" and why.args["referenced"] == ["8.3"]
+    assert r.plan(h)["commands"] == ["systemctl stop php8.1-fpm.service",
+                                     "systemctl mask php8.1-fpm.service"]
+    assert r.treatment == "avoid"
+    h, _ = _fpm_host(refs={"8.1"})
+    assert r.check(h)[1].code == "php_fpm_in_use"
+    h, _ = _fpm_host(refs=None)
+    assert r.check(h)[1].code == "webserver_config_unreadable"
+    h, _ = _fpm_host(active="inactive")
+    assert not r.check(h)[0]
+
+
+def test_php_findings_point_at_fpm_remediation():
+    from datetime import date
+
+    from kevward.plugins.php import php_findings
+
+    fs = php_findings("php", "8.3", ["8.1", "8.3"], {"8.3"}, [], {}, today=date(2027, 1, 5))
+    eol = next(f for f in fs if f.title.startswith("PHP 8.1"))
+    assert eol.remediation == "php.fpm.stop-unused-8.1" and eol.severity.name == "MEDIUM"
+    unused = next(f for f in fs if "not used by the web server" in f.title)
+    assert unused.remediation == "php.fpm.stop-unused-8.1"
+    assert rm.REMEDIATIONS[unused.remediation].primitive == "fpm.stop-unused"

@@ -92,7 +92,7 @@ def clean_origin(origin: str) -> str:
 
 
 def classify_changes(changes: list[dict], security_origins: list[str],
-                     php_check: bool, php_fetch=None) -> list[dict]:
+                     php_check: bool, php_fetch=None, php_changelog=None) -> list[dict]:
     """Second pass over ``parse_inst`` results (#169).
 
     ``parse_inst`` treats only origins containing "security" (Ubuntu's
@@ -114,7 +114,8 @@ def classify_changes(changes: list[dict], security_origins: list[str],
     if php_check:
         from ..integrations import php_releases
 
-        php_releases.classify(changes, **({"fetch": php_fetch} if php_fetch else {}))
+        php_releases.classify(changes, **({"fetch": php_fetch} if php_fetch else {}),
+                              changelog=php_changelog)
     return changes
 
 
@@ -312,6 +313,7 @@ def change_finding(service: str, change: dict) -> Finding:
         ref=change["pkg"],
         url=change.get("url"),
         origin=clean_origin(change["origin"]) or None,
+        cves=list(change.get("cves") or []),     # #452: from the package changelog
     )
 
 

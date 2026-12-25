@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- php (#452): a revision-only update of a Surý PHP package (packages.sury.org,
+  ondrej/php: `8.1.34-14 → 8.1.34-20`) is read from the new package's own
+  `changelog.Debian.gz` — fetched with `apt-get download` into a temporary
+  directory and unpacked with `dpkg-deb -x`, never installed, cached per
+  version. CVEs listed since the installed revision make it a security update
+  (high) with those CVEs; an unreadable changelog says "security status
+  unchecked". Ubuntu's own packages are never downloaded (USNs cover them).
+  Only with `[apt] php_release_check` (the default).
+- remediate (#452): `php.fpm.stop-unused-<7.4…8.5>` (primitive
+  `php fpm.stop-unused`, treatment avoid): stop and mask a running PHP-FPM
+  that nginx / Apache do not reference. Codes `php_fpm_unused`
+  (version, referenced), `php_fpm_in_use`, `webserver_config_unreadable`,
+  `service_state`. The PHP EOL finding of such a version and the "PHP-FPM
+  running but not used" finding (one version) carry `remediation`.
+- report (#452): the CISA KEV summary shows "possible" even when 0.
+
 ## 0.41.0
 
 - upgrade-check (#449): `kevward upgrade-check [--to 26.04] [--json]

@@ -750,6 +750,7 @@ def render(result: RunResult, lang: str | None = None) -> str:
         if _va:
             applic_line = (
                 t(" · <b>{n}</b> applicable here", n=trends.get("applicable_count", 0))
+                + t(" · {n} possible", n=trends.get("possible_count", 0))     # #452
                 + t(" · {n} already fixed", n=trends.get("fixed_count", 0))
             )
             if trends.get("not_applicable_count"):
