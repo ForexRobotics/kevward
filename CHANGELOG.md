@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.41.1
 
 - php (#452): a revision-only update of a Surý PHP package (packages.sury.org,
   ondrej/php: `8.1.34-14 → 8.1.34-20`) is read from the new package's own
