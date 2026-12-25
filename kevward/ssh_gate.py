@@ -91,7 +91,7 @@ _WEAKENING = {
     "policy.allow_reboot", "policy.reboot_window_start", "policy.services",
     "policy.overrides",
 }
-_PATHS = {"report_dir", "ssh_gate.truthgate_path", "pqc.path"}
+_PATHS = {"report_dir", "ssh_gate.truthgate_path", "pqc.path", "backup.path"}
 
 
 class GateError(Exception):
@@ -131,6 +131,8 @@ def _readonly_reason(key: str) -> str:
         return "can weaken detection or protection: change it on the host"
     if key.startswith("pqc."):
         return "what PQC Compass scans or what runs as root: change it on the host"
+    if key.startswith("backup."):
+        return "what runs as root or when backups count as stale: change it on the host"
     return "not writable through ssh-gate (phase 1)"
 
 
@@ -784,6 +786,11 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
             from .truthgate import relay
             return relay(raw, role, cfg, client=client, key=_KEY,
                          runner=o.get("tg_runner"), check=o.get("tg_check"))
+        if op.startswith("backup."):
+            # Relayed unparsed to Unheard Bell, which decides per role (#455).
+            from .integrations.unheardbell import relay as ub_relay
+            return ub_relay(raw, role, cfg, client=client, key=_KEY,
+                            runner=o.get("ub_runner"), check=o.get("ub_check"))
         allowed = OPERATE_OPS if role == "operate" else READ_OPS
         if op not in OPERATE_OPS:
             raise GateError("unknown_op", f"unknown op: {op!r}")
@@ -942,8 +949,8 @@ def _log(role: str, raw: bytes, resp: dict, client: str) -> None:
         status = "ok" if resp.get("ok") else f"refused:{resp.get('code')}"
         extra = ""
         data = resp.get("data") if resp.get("ok") else None
-        if not isinstance(op, str) or op.startswith("truthgate."):
-            data = None  # op name and status only: truthgate keeps its own log
+        if not isinstance(op, str) or op.startswith(("truthgate.", "backup.")):
+            data = None  # op name and status only: truthgate / unheardbell keep their logs
         if isinstance(data, dict) and "changes" in data:
             extra = " changes=" + json.dumps(data["changes"], ensure_ascii=False,
                                              default=str)

@@ -285,6 +285,31 @@ class PqcConfig:
                 raise ValueError(f"pqc.targets: not a host[:port]: {t!r}")
 
 
+@dataclass
+class BackupConfig:
+    """Unheard Bell (#455): kevward relays ``backup.*`` to it and reads its status.
+    Every key is host-only: the path runs as root, the limits decide what the
+    report calls stale."""
+
+    # The unheardbell to run. A path: never writable through the gate.
+    path: str = "/usr/local/sbin/unheardbell"
+    # Limit (seconds) for a relayed backup.* op; they return at once (jobs).
+    timeout_s: int = 30
+    # backup.capabilities runs on every gate.capabilities, so it has a short limit.
+    capabilities_timeout_s: int = 5
+    # The report warns when a product has no successful backup for this many hours.
+    max_age_h: int = 26
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.path, str) or not self.path.startswith("/"):
+            raise ValueError("backup.path must be an absolute path")
+        for name, lo, hi in (("timeout_s", 1, 600), ("capabilities_timeout_s", 1, 60),
+                             ("max_age_h", 1, 24 * 60)):
+            v = getattr(self, name)
+            if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+                raise ValueError(f"backup.{name} must be {lo}-{hi}")
+
+
 # Table name -> settings dataclass, plus top-level scalar keys (#186).
 TOP_LEVEL_KEYS = ("report_dir",)
 
@@ -300,6 +325,7 @@ def _tables() -> dict[str, type]:
         "report": ReportConfig,
         "ssh_gate": SshGateConfig,
         "pqc": PqcConfig,
+        "backup": BackupConfig,
     }
 
 
@@ -370,6 +396,7 @@ class Config:
     report: ReportConfig = field(default_factory=ReportConfig)
     ssh_gate: SshGateConfig = field(default_factory=SshGateConfig)
     pqc: PqcConfig = field(default_factory=PqcConfig)
+    backup: BackupConfig = field(default_factory=BackupConfig)
     report_dir: Path = Path("/var/log/kevward")
     # The file actually loaded (None = built-in defaults), for display (#105).
     source: Path | None = None
@@ -488,6 +515,11 @@ class Config:
         if not isinstance(pq, dict):
             pq = {}
         cfg.pqc = PqcConfig(**{k: v for k, v in pq.items() if k in PqcConfig.__annotations__})
+        bk = data.get("backup", {})
+        if not isinstance(bk, dict):
+            bk = {}
+        cfg.backup = BackupConfig(
+            **{k: v for k, v in bk.items() if k in BackupConfig.__annotations__})
         if "report_dir" in data:
             cfg.report_dir = Path(data["report_dir"])
         return cfg

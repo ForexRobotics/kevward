@@ -162,6 +162,15 @@ JA: dict[str, str] = {
         "この版を入れた状態に保ちます（#363）。\"\" ならオフ。署名付きポリシーで設定します。",
     "May the auto install apt-install python3-venv when it is missing (#363).":
         "自動インストールのときに、python3-venv が無ければ apt で入れてよいかどうか（#363）。",
+    "The unheardbell to run. A path: never writable through the gate.":
+        "実行する unheardbell。パスなので、ゲート経由では決して書けません。",
+    "Limit (seconds) for a relayed backup.* op; they return at once (jobs).":
+        "中継する backup.* 操作の時間制限（秒）。どれもすぐ返ります（時間のかかる処理は"
+        "ジョブ）。",
+    "backup.capabilities runs on every gate.capabilities, so it has a short limit.":
+        "backup.capabilities は gate.capabilities のたびに呼ぶので、短い時間制限があります。",
+    "The report warns when a product has no successful backup for this many hours.":
+        "製品のバックアップがこの時間（時間）以上成功していないと、レポートで知らせます。",
 }
 
 DE: dict[str, str] = {
@@ -325,6 +334,17 @@ DE: dict[str, str] = {
     "May the auto install apt-install python3-venv when it is missing (#363).":
         "Ob die automatische Installation python3-venv per apt nachinstallieren darf, wenn es "
         "fehlt (#363).",
+    "The unheardbell to run. A path: never writable through the gate.":
+        "Das auszuführende unheardbell. Ein Pfad: über das Gate nie schreibbar.",
+    "Limit (seconds) for a relayed backup.* op; they return at once (jobs).":
+        "Zeitlimit (Sekunden) für eine weitergeleitete backup.*-Operation; sie kehren "
+        "sofort zurück (Jobs).",
+    "backup.capabilities runs on every gate.capabilities, so it has a short limit.":
+        "backup.capabilities läuft bei jedem gate.capabilities, daher hat es ein kurzes "
+        "Limit.",
+    "The report warns when a product has no successful backup for this many hours.":
+        "Der Bericht warnt, wenn ein Produkt so viele Stunden keine erfolgreiche Sicherung "
+        "hatte.",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"ja": JA, "de": DE}

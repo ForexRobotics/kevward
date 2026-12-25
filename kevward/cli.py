@@ -666,6 +666,20 @@ def _cmd_report(args) -> Path:
             result.services.append(_SR(service="firewall", present=True, findings=fwf))
     except Exception:
         pass
+    # Unheard Bell backups (#455): stale, failed, not verified.
+    try:
+        from .integrations import unheardbell as _ub
+        from .model import ServiceReport
+
+        _st = _ub.status(cfg)
+        if _st is not None:
+            result.backup = _st
+            _bf = _ub.findings(_st, cfg)
+            if _bf:
+                result.services.append(ServiceReport(service="backup", present=True,
+                                                     findings=_bf))
+    except Exception:
+        pass  # backups must never break a report
     # Day-over-day (#225): the previous report.json, before it is replaced.
     try:
         from .engine import ssh_drop_findings, ssh_surge_findings

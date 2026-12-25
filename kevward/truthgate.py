@@ -155,6 +155,14 @@ def capabilities(role: str, cfg, ops: list[str], *, client: str, key: str | None
             products["truthgate"] = r["data"]
     except GateError:
         pass
+    try:   # #455: Unheard Bell, only when installed at a safe path and answering
+        from .integrations.unheardbell import capability as ub_cap
+
+        ub = ub_cap(role, cfg, client=client, key=key)
+        if ub is not None:
+            products["unheardbell"] = ub
+    except Exception:  # noqa: BLE001 - never break the first call of a connection
+        pass
     try:   # #356: PQC Compass, only when installed at a safe path
         from .integrations.pqc import capability
 

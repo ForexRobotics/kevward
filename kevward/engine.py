@@ -74,6 +74,8 @@ class RunResult:
     changes: dict | None = None
     # PQC Compass summary (#356); None = not installed / disabled.
     pqc: dict | None = None
+    # Unheard Bell's `status` (#455); None when it is not installed.
+    backup: dict | None = None
 
     @property
     def reboot_required(self) -> bool:
@@ -143,6 +145,7 @@ class RunResult:
             "audit_rules": self.audit_rules,
             "apt_refresh": self.apt_refresh,
             "pqc": self.pqc,
+            "backup": self.backup,
         }
 
     def to_json(self, indent: int = 2) -> str:
