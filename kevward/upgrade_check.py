@@ -688,21 +688,129 @@ def diagnose(cfg=None, *, target: str = DEFAULT_TARGET, env: Env | None = None,
             "note": "Read-only diagnosis; kevward does not run the upgrade."}
 
 
-def save(result: dict, state_dir: Path = STATE_DIR) -> Path:
-    state_dir.mkdir(parents=True, exist_ok=True)
-    p = state_dir / "latest.json"
+def _write(p: Path, result: dict) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1))
     os.replace(tmp, p)
+
+
+def save(result: dict, state_dir: Path = STATE_DIR) -> Path:
+    """latest.json (or after.json), plus a per-release baseline for --after (#464)."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    if result.get("mode") == "after":
+        p = state_dir / "after.json"
+        _write(p, result)
+        return p
+    p = state_dir / "latest.json"
+    _write(p, result)
+    ver = (result.get("host") or {}).get("version")
+    if ver and re.fullmatch(r"[0-9.]+", ver):
+        _write(state_dir / f"baseline-{ver}.json", result)
     return p
+
+
+def baseline(state_dir: Path, current_version: str) -> dict | None:
+    """The newest saved diagnosis from an older release than ``current_version``."""
+    best = None
+    for f in state_dir.glob("baseline-*.json"):
+        ver = f.stem.split("-", 1)[1]
+        if ver == current_version:
+            continue
+        try:
+            d = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if best is None or d.get("generated", "") > best.get("generated", ""):
+            best = d
+    return best
+
+
+def _running(env: Env) -> set[str]:
+    r = env.run(["systemctl", "list-units", "--type=service", "--state=running",
+                 "--no-legend", "--plain"], timeout=30)
+    return {ln.split()[0] for ln in (r.out or "").splitlines() if ln.strip()}
+
+
+def after(cfg=None, *, env: Env | None = None, base: dict | None = None) -> dict:
+    """After an upgrade: compare with the diagnosis saved before it (#464). Read-only."""
+    env = env or Env()
+    info = os_info(env)
+    base = base if base is not None else baseline(env.state_dir, info.get("version", ""))
+    items = []
+    if not base:
+        items.append(item("after.baseline", "unknown", "no_baseline",
+                          "No diagnosis saved before the upgrade (run `kevward upgrade-check "
+                          "--save` before upgrading next time)"))
+    else:
+        was = (base.get("host") or {}).get("version", "")
+        if was == info.get("version"):
+            items.append(item("after.version", "warn", "not_upgraded",
+                              f"Still {was}: the release has not changed", version=was))
+        else:
+            items.append(item("after.version", "ok", "upgraded",
+                              f"Upgraded {was} → {info.get('version')}", previous=was,
+                              current=info.get("version", "")))
+        before = set()
+        for i in base.get("items") or []:
+            if i.get("id") == "services":
+                before = set(i.get("details") or [])
+        now = _running(env)
+        gone = sorted(u for u in before - now if "@" not in u or u.split("@")[0] + "@" not in
+                      {x.split("@")[0] + "@" for x in now})
+        items.append(item("after.services", "action" if gone else "ok",
+                          "services_stopped" if gone else "services_running",
+                          f"{len(gone)} service(s) that ran before the upgrade are not running"
+                          if gone else f"All {len(before)} services that ran before are "
+                          "running", gone, count=len(gone)))
+    r = env.run(["systemctl", "--failed", "--type=service", "--no-legend", "--plain"],
+                timeout=30)
+    failed = sorted({ln.split()[0].lstrip("●") or ln.split()[1]
+                     for ln in (r.out or "").splitlines() if ln.strip()})
+    items.append(item("after.failed", "action" if failed else "ok",
+                      "units_failed" if failed else "no_failed_units",
+                      f"{len(failed)} failed unit(s)" if failed else "No failed unit",
+                      failed, count=len(failed)))
+    disabled = []
+    for f in [env.path("/etc/apt/sources.list")] + sorted(
+            glob.glob(env.path("/etc/apt/sources.list.d/*"))):
+        try:
+            text = open(f, errors="replace").read()
+        except OSError:
+            continue
+        if re.search(r"disabled on upgrade to", text, re.I) or (
+                f.endswith(".distUpgrade")):
+            disabled.append("/" + os.path.relpath(f, env.root))
+    items.append(item("after.repos", "warn" if disabled else "ok",
+                      "repos_disabled" if disabled else "no_repos_disabled",
+                      f"{len(disabled)} repository file(s) the upgrade disabled: re-enable "
+                      "them for the new release if still needed" if disabled
+                      else "No repository was disabled by the upgrade", disabled,
+                      count=len(disabled)))
+    items.append(item("after.pqc", "unknown", "pqc_recheck",
+                      "Run PQC Compass again (ssh-gate pqc.refresh) and check that key "
+                      "exchange reaches X25519MLKEM768"))
+    items.sort(key=lambda i: -_RANK[i["status"]])
+    n = {k: sum(1 for i in items if i["status"] == k) for k in _RANK}
+    return {"schema_version": SCHEMA_VERSION, "mode": "after", "kevward": __version__,
+            "generated": env.now.isoformat(timespec="seconds"), "host": info,
+            "baseline_generated": (base or {}).get("generated"),
+            "overall": {"action": n["action"], "warn": n["warn"], "unknown": n["unknown"],
+                        "ok": n["ok"]}, "items": items,
+            "note": "Read-only check after an upgrade; compares with the saved diagnosis."}
 
 
 def render_text(result: dict) -> str:
     mark = {"action": "要対応 ACTION", "warn": "注意 WARN", "unknown": "? UNKNOWN", "ok": "OK"}
     h, o = result["host"], result["overall"]
-    lines = [f"{h.get('name') or h.get('id')} → {result['target']}: "
-             f"effort {o['effort']}, risk {o['risk']} "
-             f"(action {o['action']}, warn {o['warn']}, unknown {o['unknown']}, ok {o['ok']})"]
+    if result.get("mode") == "after":
+        lines = [f"{h.get('name') or h.get('id')}: after the upgrade "
+                 f"(action {o['action']}, warn {o['warn']}, unknown {o['unknown']}, "
+                 f"ok {o['ok']})"]
+    else:
+        lines = [f"{h.get('name') or h.get('id')} → {result['target']}: "
+                 f"effort {o['effort']}, risk {o['risk']} "
+                 f"(action {o['action']}, warn {o['warn']}, unknown {o['unknown']}, "
+                 f"ok {o['ok']})"]
     for i in result["items"]:
         lines.append(f"[{mark[i['status']]}] {i['text']}")
         for d in i["details"][:10]:

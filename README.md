@@ -385,6 +385,22 @@ DKMS modules, pip installs into the system Python, software in /usr/local and
 lockdown), whether a backup tool is present, and the services to check
 afterwards. ssh-gate: `upgrade.check` / `upgrade.check.refresh`.
 
+After the upgrade, `kevward upgrade-check --after` compares the host with the
+diagnosis saved before it (`--save` keeps one per release): services that ran
+before and no longer do, failed units, repositories the upgrade disabled, and
+a reminder to run PQC Compass again.
+
+### End of OS security support
+
+Every report also says how long this release still gets security updates,
+from distro-info-data (`/usr/share/distro-info/*.csv`, updated by apt; a
+built-in copy otherwise). Ubuntu counts standard support, or Ubuntu Pro's
+ESM when `pro status` shows esm-infra enabled; Debian counts Debian LTS. The
+finding is LOW from 6 months before the end, MEDIUM from 3 months, HIGH from
+1 month and after it, and names the options: upgrade, extended support, or
+accepting the risk (recorded in the console; the finding's id stays the same).
+`report.json` has `os_support`.
+
 ## Turn a report into an action plan (with AI)
 
 kevward emits machine-readable JSON (`--json`), which pairs well with an LLM:

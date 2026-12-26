@@ -105,7 +105,7 @@ def selfpaths(environ=None, prefix: Path | None = None) -> dict:
         # the OS upgrade diagnosis (#449): read-only, writes /var/lib/kevward
         "upgrade_check_units": {
             "transient_prefix": "kevward-upgrade-check-",
-            "transient_exec": f"{launcher} upgrade-check --save --to <version> "
+            "transient_exec": f"{launcher} upgrade-check --save --to <version> [--after] "
                               "[-c <config>]",
         },
         # self.update runs in a unit of this shape and binds a kind
