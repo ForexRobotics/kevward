@@ -13,8 +13,6 @@
   failed units, repositories the upgrade disabled, PQC re-check. ssh-gate
   `upgrade.check` / `upgrade.check.refresh` take `{"mode": "after"}`.
 
-## Unreleased
-
 - report (#462): the CISA KEV counts follow what the table shows — a
   `possible` or `unchecked` CVE that the host's configuration rules out is
   counted only as n/a (config), so "possible N" no longer counts rows listed
