@@ -103,3 +103,13 @@ def test_php_cgi_best_fit_is_windows_only(monkeypatch):
     assert "Windows-only" in out["CVE-2024-4577"]
     monkeypatch.setattr(conditions.sys, "platform", "win32")
     assert conditions.evaluate(["CVE-2024-4577"], HostFacts()) == {}
+
+
+def test_counts_follow_the_shown_applicability(monkeypatch):
+    """#462: 'possible' turned n/a (config) is not also counted as possible."""
+    for lab in ("possible", "unchecked"):
+        data = _run(monkeypatch, {SSHOLE: lab}, {SSHOLE: "glibc host"})
+        assert data["possible_count"] == 0 and data["unchecked_count"] == 0
+        assert data["not_applicable_count"] == 1
+    data = _run(monkeypatch, {}, {})                    # no label at all: possible
+    assert data["possible_count"] == 1 == data["match_count"]

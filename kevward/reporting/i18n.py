@@ -295,6 +295,10 @@ JA: dict[str, str] = {
     "published mitigation ({src}, as published)": "公開されている緩和策（{src}、原文）",
     "no USN published yet; security update from {pocket}":
         "USN はまだ出ていない（{pocket} から来たセキュリティ更新）",
+    "CVEs from the package changelog: {cves}": "パッケージの変更履歴にある CVE: {cves}",
+    " · about <b>{n}</b> per 24 h": " · 24 時間あたり約 <b>{n}</b>",
+    "related Ubuntu notice (for Ubuntu's own build): {link}":
+        "関連する Ubuntu の USN（Ubuntu 版向け）: {link}",
 }
 
 # German (requested with the console's L10N). Machine-assisted; native
@@ -648,6 +652,10 @@ DE: dict[str, str] = {
     "published mitigation ({src}, as published)": "veröffentlichte Abhilfe ({src}, Originaltext)",
     "no USN published yet; security update from {pocket}":
         "noch keine USN veröffentlicht; Sicherheitsupdate aus {pocket}",
+    "CVEs from the package changelog: {cves}": "CVEs laut Paket-Changelog: {cves}",
+    " · about <b>{n}</b> per 24 h": " · etwa <b>{n}</b> pro 24 h",
+    "related Ubuntu notice (for Ubuntu's own build): {link}":
+        "zugehörige Ubuntu-Meldung (für Ubuntus eigenen Build): {link}",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"ja": JA, "de": DE}
