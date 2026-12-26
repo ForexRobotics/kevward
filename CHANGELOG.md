@@ -15,7 +15,8 @@
 
 ## 0.42.0
 
-- unheardbell (#455): Unheard Bell, the separate backup and restore tool.
+- unheardbell (#455): [Unheard Bell](https://github.com/ForexRobotics/unheardbell),
+  the separate backup and restore tool.
   ssh-gate relays `backup.*` unparsed to `unheardbell ssh-gate --role
   <role>` (like `truthgate.*`); `gate.capabilities` → `products.unheardbell`
   from `backup.capabilities`. New host-only table `[backup]`: `path`

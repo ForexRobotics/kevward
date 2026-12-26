@@ -348,7 +348,7 @@ jail runs, only sshd is correlated.
 
 ## Backups: Unheard Bell (`unheardbell`)
 
-Unheard Bell is a separate
+[Unheard Bell](https://github.com/ForexRobotics/unheardbell) is a separate
 backup and restore tool (restic, per-product manifests, an append-only store).
 kevward does not back anything up itself; when `unheardbell` is installed it:
 
