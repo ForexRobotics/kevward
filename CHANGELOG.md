@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.44.0
 
 - os-support (#464): every report says how long this OS release still gets
   security updates (distro-info-data, built-in copy as fallback; Ubuntu
@@ -12,8 +12,6 @@
   upgrade (`--save` now keeps `baseline-<version>.json`): stopped services,
   failed units, repositories the upgrade disabled, PQC re-check. ssh-gate
   `upgrade.check` / `upgrade.check.refresh` take `{"mode": "after"}`.
-
-## Unreleased
 
 - report (#462): the CISA KEV counts follow what the table shows — a
   `possible` or `unchecked` CVE that the host's configuration rules out is
