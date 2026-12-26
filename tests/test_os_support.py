@@ -13,6 +13,7 @@ import pytest
 from kevward import gate_upgrade as gu
 from kevward import os_support as o
 from kevward import upgrade_check as uc
+from kevward.os_support import status as real_status  # before conftest stubs it
 
 JAMMY = {"id": "ubuntu", "codename": "jammy", "version": "22.04", "name": "Ubuntu 22.04 LTS"}
 
@@ -25,7 +26,7 @@ JAMMY = {"id": "ubuntu", "codename": "jammy", "version": "22.04", "name": "Ubunt
     (date(2027, 7, 1), "HIGH"),                # ended
 ])
 def test_ubuntu_schedule(tmp_path, today, sev):
-    st = o.status(JAMMY, today=today, root=str(tmp_path))      # no CSV: builtin copy
+    st = real_status(JAMMY, today=today, root=str(tmp_path))      # no CSV: builtin copy
     assert st["source"] == "builtin" and st["end"] == "2027-06-01"
     fs = o.findings(st)
     assert (fs[0].severity.name if fs else None) == sev
@@ -37,7 +38,7 @@ def test_ubuntu_schedule(tmp_path, today, sev):
 
 
 def test_esm_moves_the_end(tmp_path):
-    st = o.status(JAMMY, today=date(2027, 7, 1), root=str(tmp_path), esm=True)
+    st = real_status(JAMMY, today=date(2027, 7, 1), root=str(tmp_path), esm=True)
     assert st["covered_by"] == "esm" and st["end"] == "2032-04-21"
     assert o.findings(st) == []
 
@@ -49,21 +50,21 @@ def test_reads_distro_info_csv(tmp_path):
         "version,codename,series,created,release,eol,eol-server,eol-esm\n"
         "22.04 LTS,Jammy Jellyfish,jammy,2021-10-14,2022-04-21,2027-05-01,2027-05-01,"
         "2032-05-01\n")
-    st = o.status(JAMMY, today=date(2026, 12, 26), root=str(tmp_path))
+    st = real_status(JAMMY, today=date(2026, 12, 26), root=str(tmp_path))
     assert st["source"] == "distro-info" and st["end"] == "2027-05-01"
 
 
 def test_debian_lts(tmp_path):
-    st = o.status({"id": "debian", "codename": "bookworm", "name": "Debian 12"},
+    st = real_status({"id": "debian", "codename": "bookworm", "name": "Debian 12"},
                   today=date(2028, 3, 1), root=str(tmp_path))
     assert st["covered_by"] == "lts" and st["end"] == "2028-06-30"
     assert o.findings(st)[0].title.startswith("Debian 12: Debian LTS support ends in")
 
 
 def test_unknown_release_and_other_os(tmp_path):
-    assert o.status({"id": "ubuntu", "codename": "zesty"}, root=str(tmp_path))["known"] is \
+    assert real_status({"id": "ubuntu", "codename": "zesty"}, root=str(tmp_path))["known"] is \
         False
-    assert o.status({"id": "fedora", "codename": "x"}) is None
+    assert real_status({"id": "fedora", "codename": "x"}) is None
 
 
 def test_pro_esm():

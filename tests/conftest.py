@@ -51,3 +51,12 @@ def _no_package_downloads(monkeypatch):
     from kevward.integrations import deb_changelog
 
     monkeypatch.setattr(deb_changelog, "fetch_entries", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_host_os_support(monkeypatch):
+    """The test machine's own OS release must not add an end-of-support finding (#464)."""
+    from kevward import os_support
+
+    monkeypatch.setattr(os_support, "status", lambda *a, **k: None)
+
