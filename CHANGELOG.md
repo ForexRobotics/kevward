@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.44.0
 
 - os-support (#464): every report says how long this OS release still gets
   security updates (distro-info-data, built-in copy as fallback; Ubuntu
