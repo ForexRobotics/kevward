@@ -27,7 +27,10 @@ def _gate_error(code, msg):
 
 
 def op_check(args: dict, *, state_dir: Path = uc.STATE_DIR) -> dict:
-    p = state_dir / "latest.json"
+    mode = args.get("mode", "before")
+    if mode not in ("before", "after"):
+        raise _gate_error("bad_request", "mode must be before or after")
+    p = state_dir / ("after.json" if mode == "after" else "latest.json")
     try:
         content = json.loads(p.read_text())
     except FileNotFoundError:
@@ -60,6 +63,9 @@ def op_refresh(cfg, args: dict, *, changes_file: Path, client: str, now: datetim
     target = args.get("target", uc.DEFAULT_TARGET)
     if target not in _TARGETS:
         raise _gate_error("bad_request", "target must be one of: " + ", ".join(_TARGETS))
+    mode = args.get("mode", "before")
+    if mode not in ("before", "after"):
+        raise _gate_error("bad_request", "mode must be before or after")
     last = _last(changes_file)
     gap = cfg.ssh_gate.report_refresh_min_interval_s
     if last is not None and (now - last).total_seconds() < gap:
@@ -77,6 +83,8 @@ def op_refresh(cfg, args: dict, *, changes_file: Path, client: str, now: datetim
             "-p", "ProtectSystem=strict", "-p", "ReadWritePaths=/var/lib/kevward",
             "-p", "NoNewPrivileges=yes", "-p", "RuntimeMaxSec=900",
             _launcher_exe(), "upgrade-check", "--save", "--to", target]
+    if mode == "after":
+        argv.append("--after")
     if config_path:
         argv += ["-c", str(config_path)]
     r = (runner or _run)(argv, timeout=30)
@@ -85,4 +93,4 @@ def op_refresh(cfg, args: dict, *, changes_file: Path, client: str, now: datetim
                           + ((r.err or r.out or "").strip()[-200:] or f"exit {r.rc}"))
     _record(changes_file, {"time": now.isoformat(timespec="seconds"), "client": client,
                            "kind": "upgrade.check.refresh", "target": target, "unit": unit})
-    return {"started": True, "unit": unit, "target": target}
+    return {"started": True, "unit": unit, "target": target, "mode": mode}

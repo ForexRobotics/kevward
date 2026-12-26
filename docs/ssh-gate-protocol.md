@@ -209,7 +209,8 @@ Read-only: what an Ubuntu LTS release upgrade would change on this host.
 kevward never runs the upgrade.
 
 - `upgrade.check` (read): the last saved result, `{"content": {...},
-  "generated", "mtime"}`; `not_found` before the first run.
+  "generated", "mtime"}`; `not_found` before the first run. `{"mode":
+  "after"}` (0.44.0+, #464) returns the last `--after` check instead.
 - `upgrade.check.refresh` (operate): `{"target": "26.04"}` (default 26.04,
   the first LTS with OpenSSL 3.5; also `22.04`, `24.04`). Starts
   `kevward upgrade-check --save --to <target>` in a transient unit
@@ -217,6 +218,12 @@ kevward never runs the upgrade.
   A run takes about a minute (`dpkg --verify`; the target releases' Packages
   indexes are fetched from the host's own Ubuntu mirror and cached for 7 days).
   Same minimum interval as `report.refresh`; `conflict` when called too soon.
+  `{"mode": "after"}` (0.44.0+) runs `--after`: after an upgrade, compare
+  with the diagnosis saved before it. Items `after.version` (`upgraded`,
+  `not_upgraded`), `after.services` (`services_stopped`(count) /
+  `services_running`), `after.failed` (`units_failed` / `no_failed_units`),
+  `after.repos` (`repos_disabled` / `no_repos_disabled`), `after.pqc`
+  (`pqc_recheck`), `after.baseline` (`no_baseline`).
 - `content`: `schema_version` 1, `host` {id, version, codename, name},
   `target`, `path` [{version, codename}] (one LTS per step), `overall`
   {effort, risk: none | small | medium | large, action, warn, unknown, ok},

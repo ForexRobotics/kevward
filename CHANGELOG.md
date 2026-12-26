@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- os-support (#464): every report says how long this OS release still gets
+  security updates (distro-info-data, built-in copy as fallback; Ubuntu
+  standard support or Pro ESM per `pro status`; Debian LTS). Finding `os`:
+  LOW from 6 months before the end, MEDIUM from 3, HIGH from 1 and after;
+  ident `os:eol:<distro>:<codename>` so the console can record an accepted
+  risk. `report.json` gains `os_support`.
+- upgrade-check (#464): `--after` compares with the diagnosis saved before the
+  upgrade (`--save` now keeps `baseline-<version>.json`): stopped services,
+  failed units, repositories the upgrade disabled, PQC re-check. ssh-gate
+  `upgrade.check` / `upgrade.check.refresh` take `{"mode": "after"}`.
+
+## Unreleased
+
 - report (#462): the CISA KEV counts follow what the table shows — a
   `possible` or `unchecked` CVE that the host's configuration rules out is
   counted only as n/a (config), so "possible N" no longer counts rows listed

@@ -232,7 +232,10 @@ def cmd_upgrade_check(args) -> int:
     from . import upgrade_check as uc
 
     cfg = _mkconfig(args)
-    res = uc.diagnose(cfg, target=args.to or uc.DEFAULT_TARGET, offline=args.offline)
+    if args.after:
+        res = uc.after(cfg)
+    else:
+        res = uc.diagnose(cfg, target=args.to or uc.DEFAULT_TARGET, offline=args.offline)
     if args.save:
         uc.save(res)
     if getattr(args, "json", False):
@@ -668,6 +671,22 @@ def _cmd_report(args) -> Path:
             result.services.append(_SR(service="firewall", present=True, findings=fwf))
     except Exception:
         pass
+    # OS release support (#464): alert as the end of security updates nears.
+    try:
+        from . import os_support as _os
+        from .model import ServiceReport
+        from .upgrade_check import Env as _UEnv
+        from .upgrade_check import os_info as _osinfo
+        from .util import run as _run
+
+        _oi = _osinfo(_UEnv())
+        _esm = _oi.get("id") == "ubuntu" and _os.pro_esm(_run)
+        result.os_support = _os.status(_oi, esm=_esm)
+        _of = _os.findings(result.os_support)
+        if _of:
+            result.services.append(ServiceReport(service="os", present=True, findings=_of))
+    except Exception:
+        pass  # never break a report
     # Correlations (#458): an unfixed KEV service under attack; outbound to an attacker.
     try:
         from . import correlate as _cr
@@ -1104,6 +1123,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="do not fetch the target release's package lists")
     uc.add_argument("--save", action="store_true",
                     help="also save the result for ssh-gate's upgrade.check")
+    uc.add_argument("--after", action="store_true",
+                    help="after an upgrade: compare with the diagnosis saved before it")
     uc.set_defaults(func=cmd_upgrade_check)
 
     r = sub.add_parser("report", help="write HTML posture report")

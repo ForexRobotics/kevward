@@ -76,6 +76,8 @@ class RunResult:
     pqc: dict | None = None
     # Unheard Bell's `status` (#455); None when it is not installed.
     backup: dict | None = None
+    # How long this OS release gets security updates (#464).
+    os_support: dict | None = None
 
     @property
     def reboot_required(self) -> bool:
@@ -146,6 +148,7 @@ class RunResult:
             "apt_refresh": self.apt_refresh,
             "pqc": self.pqc,
             "backup": self.backup,
+            "os_support": self.os_support,
         }
 
     def to_json(self, indent: int = 2) -> str:
