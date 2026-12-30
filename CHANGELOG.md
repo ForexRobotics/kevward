@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.45.0
 
 - ssh-gate sources (#467): an unknown source that changed the host stays at
   medium after its 2 "NEW" days, until acknowledged. New `kevward ssh-gate ack
