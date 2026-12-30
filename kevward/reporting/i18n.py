@@ -42,6 +42,10 @@ JA: dict[str, str] = {
     "<b>{banned}</b> (since fail2ban started)":
         "fail2ban の sshd jail — 累計の失敗 <b>{failed}</b> · 累計 BAN <b>{banned}</b>"
         "（fail2ban の起動以降）",
+    "fail2ban sshd jail — total failed <b>{failed}</b> · total banned "
+    "<b>{banned}</b> (fail2ban's counters since it started {when})":
+        "fail2ban の sshd jail — 累計の失敗 <b>{failed}</b> · 累計 BAN <b>{banned}</b>"
+        "（fail2ban の数え方。{when} の起動から。直近 24 時間の数はログから数えています）",
     " · last 24 h: <b>{n}</b> attempts from <b>{s}</b> sources (≈{per} per source)":
         " · 直近 24 時間: <b>{s}</b> 件の送信元から <b>{n}</b> 回（1 送信元あたり約 {per} 回）",
     "new check ({version})": "新しいチェック（{version}）",
@@ -247,8 +251,8 @@ JA: dict[str, str] = {
     "since the previous run: {resolved} resolved · {new} new · {improved} improved":
         "前回の実行から: 解決 {resolved} 件 · 新規 {new} 件 · 改善 {improved} 件",
     # --- #371 / #372 ---
-    "only after updates excluded by this host's settings":
-        "設定で対象外の更新を入れた場合のみ必要",
+    "only after updates this host's settings leave out of apply":
+        "このホストの設定で適用しない更新を入れたときだけ必要",
     "all rotated logs{span}: top sources": "ローテートされたログすべて{span}: 送信元の上位",
     "last 24 h: <b>{n}</b> ban events from <b>{s}</b> IPs":
         "直近24時間: BAN <b>{n}</b> 回・<b>{s}</b> IP",
@@ -292,6 +296,10 @@ JA: dict[str, str] = {
     "up {up}; ": "稼働 {up}、",
     "TCP sockets: {socks}": "TCP ソケット: {socks}",
     "{n} re-keyed after upgrade {old} → {new}": "{n} 件は更新 {old} → {new} で識別子が変わっただけ",
+    "apt by hand": "手動の apt",
+    "{title} (installed: {source}, {when})": "{title}（入った: {source}, {when}）",
+    "resolved by updates: {items}": "更新で解消: {items}",
+    " (+{n})": "（ほか {n} 件）",
     "published mitigation ({src}, as published)": "公開されている緩和策（{src}、原文）",
     "no USN published yet; security update from {pocket}":
         "USN はまだ出ていない（{pocket} から来たセキュリティ更新）",
@@ -332,6 +340,11 @@ DE: dict[str, str] = {
     "<b>{banned}</b> (since fail2ban started)":
         "fail2ban-sshd-Jail — Fehlschläge gesamt <b>{failed}</b> · Sperren gesamt "
         "<b>{banned}</b> (seit dem Start von fail2ban)",
+    "fail2ban sshd jail — total failed <b>{failed}</b> · total banned "
+    "<b>{banned}</b> (fail2ban's counters since it started {when})":
+        "fail2ban-sshd-Jail — Fehlschläge gesamt <b>{failed}</b> · Sperren gesamt "
+        "<b>{banned}</b> (Zähler von fail2ban seit dem Start {when}; die letzten 24 Std. "
+        "aus dem Log)",
     " · last 24 h: <b>{n}</b> attempts from <b>{s}</b> sources (≈{per} per source)":
         " · letzte 24 Std.: <b>{n}</b> Versuche von <b>{s}</b> Quellen (≈{per} pro Quelle)",
     'new check ({version})':
@@ -600,8 +613,8 @@ DE: dict[str, str] = {
     "since the previous run: {resolved} resolved · {new} new · {improved} improved":
         "seit dem letzten Lauf: {resolved} gelöst · {new} neu · {improved} verbessert",
     # --- #371 / #372 ---
-    "only after updates excluded by this host's settings":
-        "nur nach Updates, die die Einstellungen dieses Hosts ausschließen",
+    "only after updates this host's settings leave out of apply":
+        "nur nach Updates, die die Einstellungen dieses Hosts beim Einspielen auslassen",
     "all rotated logs{span}: top sources": "alle rotierten Logs{span}: häufigste Quellen",
     "last 24 h: <b>{n}</b> ban events from <b>{s}</b> IPs":
         "letzte 24 h: <b>{n}</b> Sperren von <b>{s}</b> IPs",
@@ -649,6 +662,10 @@ DE: dict[str, str] = {
     "up {up}; ": "läuft seit {up}; ",
     "TCP sockets: {socks}": "TCP-Sockets: {socks}",
     "{n} re-keyed after upgrade {old} → {new}": "{n} nach dem Update {old} → {new} neu zugeordnet",
+    "apt by hand": "apt von Hand",
+    "{title} (installed: {source}, {when})": "{title} (eingespielt: {source}, {when})",
+    "resolved by updates: {items}": "durch Updates behoben: {items}",
+    " (+{n})": " (+{n})",
     "published mitigation ({src}, as published)": "veröffentlichte Abhilfe ({src}, Originaltext)",
     "no USN published yet; security update from {pocket}":
         "noch keine USN veröffentlicht; Sicherheitsupdate aus {pocket}",

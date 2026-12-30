@@ -288,9 +288,16 @@ def _jail_line(f2b: dict, lw: dict, t: Translator = _EN) -> str:
     sshd = (f2b or {}).get("sshd") or {}
     if sshd.get("total_failed") is None:
         return ""
-    line = t("fail2ban sshd jail — total failed <b>{failed}</b> · total banned "
-             "<b>{banned}</b> (since fail2ban started)",
-             failed=sshd.get("total_failed", 0), banned=sshd.get("total_banned") or 0)
+    started = (sshd.get("started_at") or "").replace("T", " ")[:16]
+    if started:     # #467: the counters reset when fail2ban restarts; say when that was
+        line = t("fail2ban sshd jail — total failed <b>{failed}</b> · total banned "
+                 "<b>{banned}</b> (fail2ban's counters since it started {when})",
+                 failed=sshd.get("total_failed", 0), banned=sshd.get("total_banned") or 0,
+                 when=_esc(started))
+    else:
+        line = t("fail2ban sshd jail — total failed <b>{failed}</b> · total banned "
+                 "<b>{banned}</b> (since fail2ban started)",
+                 failed=sshd.get("total_failed", 0), banned=sshd.get("total_banned") or 0)
     if sshd.get("bantime") is not None:          # #371
         line += " · " + _jail_settings(sshd, t)
         if not (f2b or {}).get("live_total") and (sshd.get("total_banned") or 0) > 0:
@@ -312,6 +319,16 @@ def _changes_line(result, t: Translator = _EN) -> str:
              version=_esc(ch.get("previous_kevward_version") or "?"),
              new_check=ch.get("new_check", 0), new=ch.get("new", 0),
              escalated=ch.get("escalated", 0), resolved=ch.get("resolved", 0))
+    by = [it for it in ch.get("resolved_items") or [] if it.get("by")]
+    if by:                  # #467: what took them away
+        src = {"apt": t("apt by hand"), "unattended-upgrades": "unattended-upgrades"}
+        parts = [t("{title} (installed: {source}, {when})", title=_esc(it["title"][:80]),
+                   source=_esc(src.get(it["by"]["source"], "kevward")),
+                   when=_esc(str(it["by"].get("at") or "?").replace("T", " ")[:16]))
+                 for it in by[:3]]
+        line += " · " + t("resolved by updates: {items}", items="; ".join(parts))
+        if len(by) > 3:
+            line += t(" (+{n})", n=len(by) - 3)
     if ch.get("rekeyed"):   # #404
         from .. import __version__
 
@@ -861,7 +878,7 @@ def render(result: RunResult, lang: str | None = None) -> str:
         config_cell = t("config: defaults")
     reboot = t({"now": "YES", "after-updates": "after pending updates",
                 "after-excluded-updates":
-                    "only after updates excluded by this host's settings"}.get(
+                    "only after updates this host's settings leave out of apply"}.get(
         result.reboot_status, "no"
     ))
     if result.reboot_status in ("after-updates", "after-excluded-updates") \

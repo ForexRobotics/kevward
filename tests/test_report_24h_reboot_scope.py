@@ -113,9 +113,9 @@ def test_reboot_scope_and_status():
     assert d["reboot_after_updates"] == "out_of_scope"
     assert d["reboot_after_packages"] == ["linux-image-generic", "systemd"]
     html = render(r)
-    assert "only after updates excluded by this host&#x27;s settings" in html \
-        or "only after updates excluded by this host's settings" in html
-    assert "設定で対象外の更新を入れた場合のみ必要" in render(r, lang="ja")
+    assert "only after updates this host&#x27;s settings leave out of apply" in html \
+        or "only after updates this host's settings leave out of apply" in html
+    assert "このホストの設定で適用しない更新を入れたときだけ必要" in render(r, lang="ja")
     # apply_minor on: in scope, the usual wording
     on = Config.from_dict({"policy": {"apply_minor": True}})
     r.reboot_after = reboot_scope([svc], on)

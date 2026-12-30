@@ -27,7 +27,7 @@ INDIRECT = [
     "security_update", "minor_upgrade", "config", "vulnerability",
     "applicable", "fixed", "possible", "unchecked", "n/a (config)", "n/a (release)",
     "YES", "no", "after pending updates", "none", "unknown",
-    "only after updates excluded by this host's settings",
+    "only after updates this host's settings leave out of apply",
     # attack vectors and Ubuntu priority (#393)
     "network", "adjacent", "local", "physical", "negligible",
     "up {up}; ", "TCP sockets: {socks}",

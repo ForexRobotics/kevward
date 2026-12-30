@@ -89,8 +89,12 @@ def status(cfg, *, runner=None, check=None) -> dict | None:
 
     try:
         exe = checked(cfg, check)
-    except Exception:  # noqa: BLE001 - not installed or unsafe: no backup data
-        return None
+    except Exception as e:  # noqa: BLE001
+        # #467: not installed → no backup section; installed but refused (unsafe
+        # path) → say the status is unavailable instead of going silent.
+        if getattr(e, "code", None) in (None, "not_installed"):
+            return None
+        return {"error": str(getattr(e, "message", None) or e)[:200]}
     r = (runner or run)([exe, "status"], timeout=60)
     try:
         d = json.loads(r.out or "")
@@ -123,7 +127,7 @@ def findings(st: dict | None, cfg, now: float | None = None) -> list[Finding]:
                        detail=detail, ident=ident)
 
     if "error" in st and "products" not in st:
-        return [f(Severity.MEDIUM, "unheardbell status could not be read",
+        return [f(Severity.MEDIUM, "backup status unavailable: unheardbell could not be read",
                   f"`unheardbell status` failed: {st['error']}", "backup:status")]
     prods = st.get("products")
     if not isinstance(prods, list) or not prods:
@@ -164,6 +168,14 @@ def findings(st: dict | None, cfg, now: float | None = None) -> list[Finding]:
                              f"{(now - ve) / 86400:.0f} days",
                              f"Last verify {lv.get('at')}; unheardbell-verify.timer runs "
                              "weekly.", f"backup:{name}:verify"))
+    if not any(f.severity != Severity.INFO for f in out):
+        # #467: say it is fine, so a vanished warning reads as fixed, not as unchecked
+        last = []
+        for p in prods:
+            if isinstance(p, dict) and isinstance(p.get("last_backup"), dict):
+                last.append(f"{p.get('product')} {p['last_backup'].get('at') or '?'}")
+        out.append(f(Severity.INFO, f"backup ok — {len(last)} product(s) backed up within "
+                     f"{max_h} h", "Last success: " + "; ".join(last) + ".", "backup:ok"))
     return out
 
 

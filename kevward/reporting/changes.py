@@ -165,10 +165,37 @@ def diff_findings(prev: dict | None, current: list, *, plugins: set[str],
         f.change = label
         if label:
             counts[label] += 1
-    resolved = sum(1 for k in before if k not in seen)
+    gone = [pf for k, pf in before.items() if k not in seen]
+    resolved_items = [{"service": _get(pf, "service") or "", "title": _get(pf, "title") or "",
+                       "severity": _val(_get(pf, "severity") or "")} for pf in gone[:20]]
     return {"previous_generated_at": prev.get("generated_at"),
             "previous_kevward_version": prev_version or None,
-            **counts, "resolved": resolved, "rekeyed": rekeyed}
+            **counts, "resolved": len(gone), "rekeyed": rekeyed,
+            "resolved_items": resolved_items}
+
+
+def _pkg_hit(item: dict, packages: set[str]) -> bool:
+    svc = (item.get("service") or "").lower()
+    title = (item.get("title") or "").lower()
+    return any(p == svc or (len(p) >= 3 and p in title.split()) or title.startswith(p + " ")
+               for p in packages)
+
+
+def annotate_resolved(summary: dict | None, history: list[dict]) -> None:
+    """#467: say what took a resolved finding away — the update run (kevward,
+    unattended-upgrades or apt by hand) since the previous report that changed
+    its package. In place; leaves items without a match alone. Pure."""
+    if not summary or not summary.get("resolved_items"):
+        return
+    since = str(summary.get("previous_generated_at") or "")
+    runs = [r for r in history if str(r.get("started") or "") >= since and r.get("items")]
+    for item in summary["resolved_items"]:
+        for run in sorted(runs, key=lambda r: r.get("started") or ""):
+            pkgs = {str(i.get("package") or "").lower().split(":")[0]
+                    for i in run.get("items") or []}
+            if _pkg_hit(item, pkgs):
+                item["by"] = {"source": run.get("source") or "?", "at": run.get("started")}
+                break
 
 
 def apply_changes(result, prev_path: Path) -> dict | None:
@@ -182,6 +209,13 @@ def apply_changes(result, prev_path: Path) -> dict | None:
         findings = [f for s in result.services for f in s.findings] + list(result.audit or [])
         summary = diff_findings(prev, findings, plugins=set(discover()),
                                 version=__version__, audit_now=result.audit is not None)
+        try:
+            if summary and summary.get("resolved_items"):
+                from ..apply_history import host_history
+
+                annotate_resolved(summary, host_history())
+        except Exception:  # noqa: BLE001
+            pass
     except Exception:  # noqa: BLE001 - a comparison must never break a report
         summary = None
     result.changes = summary

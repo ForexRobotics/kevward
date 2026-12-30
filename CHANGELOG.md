@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- ssh-gate sources (#467): an unknown source that changed the host stays at
+  medium after its 2 "NEW" days, until acknowledged. New `kevward ssh-gate ack
+  ADDRESS [--note TEXT]` (root, on the host only; `/var/lib/kevward/ssh-gate-acks.json`)
+  marks its operations so far as yours; a later one shows again. Not trust:
+  `setup --known-source` is still the only way into known_sources.
+- apt by hand (#467): packages apt changed in the last 7 days outside ssh-gate,
+  `kevward apply` and unattended-upgrades are an INFO line (when, who from
+  Requested-By, the command line, packages). `report.json`'s apply_history still
+  keeps no user names.
+- Resolved findings (#467): `summary.changes.resolved_items` (up to 20); the
+  header names what installed the fix ("resolved by updates: … (installed: apt
+  by hand, date)").
+- Backup (#467): INFO "backup ok — …" with each product's last success when all
+  is well; "backup status unavailable" when unheardbell is installed but cannot
+  be read (before: silent).
+- Wording (#467): the reboot line no longer says "excluded" (clashed with KEV
+  "excluded (settings)"): "only after updates this host's settings leave out of
+  apply"; the fail2ban jail line says its totals are fail2ban's counters since it
+  started (with the time), and the 24 h numbers come from the log.
+
 ## 0.44.0
 
 - os-support (#464): every report says how long this OS release still gets

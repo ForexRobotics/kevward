@@ -225,7 +225,7 @@ def _item(it: dict, planned: dict | None = None, ok: bool = True) -> dict:
 
 
 def build(runs: list[dict], apt: list[dict], now: datetime, days: int = DAYS,
-          limit: int = MAX_ENTRIES) -> list[dict]:
+          limit: int = MAX_ENTRIES, with_who: bool = False) -> list[dict]:
     """The apply history, newest first. Pure."""
     since = now - timedelta(days=days)
     claimed: set[int] = set()
@@ -268,11 +268,51 @@ def build(runs: list[dict], apt: list[dict], now: datetime, days: int = DAYS,
                "started": _iso(e["start"]), "finished": _iso(e["end"]),
                "source": src, "state": "failed" if e["error"] else "succeeded",
                "items": [_item(it, ok=not e["error"]) for it in e["items"]]}
+        if not uu and with_who:   # #467: only for the report's own finding
+            rec["requested_by"] = e.get("requested_by")
+            rec["commandline"] = (e.get("commandline") or "")[:200]
         if e["error"]:
             rec["error"] = e["error"]
         out.append(rec)
     out.sort(key=lambda r: r.get("started") or "", reverse=True)
     return out[:limit]
+
+
+def manual_findings(history: list[dict], limit: int = 5) -> list:
+    """INFO for packages apt changed outside kevward and unattended-upgrades in the
+    history window (#467): which packages, when, by whom, with what command."""
+    from .model import Finding, FindingKind, Severity
+
+    out = []
+    for rec in [r for r in history if r.get("source") == "apt"][:limit]:
+        pkgs = [i.get("package") for i in rec.get("items") or []]
+        who = rec.get("requested_by") or "root (no sudo user recorded)"
+        when = (rec.get("started") or "?").replace("T", " ")[:16]
+        out.append(Finding(
+            service="apt", kind=FindingKind.CONFIG, severity=Severity.INFO,
+            title=f"apt changed {len(pkgs)} package(s) outside kevward at {when} UTC "
+                  f"(by {who})",
+            detail=f"Command: {rec.get('commandline') or '?'}. Packages: "
+                   + ", ".join(pkgs[:12]) + (f" (+{len(pkgs) - 12})" if len(pkgs) > 12 else "")
+                   + ". Not run through ssh-gate, kevward apply or unattended-upgrades; "
+                     "findings these packages had are resolved by this.",
+            ident=f"apt:manual:{rec.get('id')}"))
+    return out
+
+
+def manual_host_findings(now: datetime | None = None, jobs_dir: Path | None = None,
+                         runs_file: Path = RUNS_FILE, apt_path: str = APT_HISTORY) -> list:
+    """``manual_findings`` for this host. report.json's apply_history keeps no user
+    names (#410); only this finding's text names who ran apt. Never raises."""
+    try:
+        from .gate_apply import JOBS_DIR
+
+        now = now or datetime.now(timezone.utc)
+        runs = _read_jobs(jobs_dir or JOBS_DIR) + _read_runs(runs_file)
+        return manual_findings(build(runs, read_apt_history(apt_path), now,
+                                     days=7, with_who=True))
+    except Exception:
+        return []
 
 
 def host_history(now: datetime | None = None, jobs_dir: Path | None = None,
