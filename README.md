@@ -657,7 +657,11 @@ this host exempts it (fail2ban `ignoreip`, kevward's firewall allowlist,
 `[ssh_gate] known_sources`), so the console can warn before failed logins
 from a new network ban it. An operation from an address never seen before
 and not exempt is reported at medium for 2 days ("NEW source: … via ssh-gate
-from …"); add the address to `[ssh_gate] known_sources` if it is yours.
+from …"). After that, a source that changed the host (update, apply, reboot,
+config, …) stays at medium until you say what it was: if it was you once (a
+hotel or public Wi-Fi), `sudo kevward ssh-gate ack ADDRESS [--note TEXT]` —
+one-off, a later operation from it shows again; if it is an address you always
+use, `sudo kevward setup --known-source ADDRESS`. Both are host-only.
 The line names the address's reverse DNS name, how many operations it made
 and when (UTC), and the apply jobs; `[ssh_gate] lookup_asn = true` adds its
 AS (a whois query to Team Cymru, so off by default).

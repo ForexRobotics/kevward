@@ -29,6 +29,9 @@ from pathlib import Path
 from .model import Finding, FindingKind, Severity
 
 F2B_DIR = Path("/etc/fail2ban")
+# #467: one-off acknowledgements of an unknown source (`kevward ssh-gate ack`).
+# Host-only like known_sources: no gate operation writes this file.
+ACKS_FILE = Path("/var/lib/kevward/ssh-gate-acks.json")
 NEW_SOURCE_DAYS = 2
 NOTICE_DAYS = 7                      # the change log's notice window (#185)
 # Operations that change the host, kept at medium from an unknown source (#379).
@@ -282,9 +285,58 @@ UNKNOWN_SOURCE_MSG = ("{kinds} via ssh-gate from {src}{host}, a source this host
                       "not know{key} — {n} operation(s) {span}{jobs}")
 
 
+# --- acknowledgements (#467) ------------------------------------------------------
+
+def read_acks(path: Path | None = None) -> list[dict]:
+    """[{address, acked_at, by, note}]; [] when missing or unreadable."""
+    path = path or ACKS_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [a for a in data.get("acks") or [] if isinstance(a, dict) and a.get("address")]
+
+
+def acked_until(address: str, acks: list[dict]) -> datetime | None:
+    """The latest acknowledgement covering ``address`` (address or CIDR), or None."""
+    best = None
+    for a in acks:
+        if not matches(address, [a["address"]]):
+            continue
+        t = _t({"time": a.get("acked_at")})
+        if t is not None and (best is None or t > best):
+            best = t
+    return best
+
+
+def add_ack(address: str, *, by: str | None, note: str | None, now: datetime | None = None,
+            path: Path | None = None) -> dict:
+    """Record a one-off acknowledgement: operations from ``address`` up to now
+    are known to be yours; a later operation from it shows again. Not trust:
+    known_sources (``kevward setup --known-source``) is for addresses you always use."""
+    ipaddress.ip_network(address, strict=False)          # ValueError for junk
+    path = path or ACKS_FILE
+    now = now or datetime.now(timezone.utc)
+    rec = {"address": address, "acked_at": now.isoformat(timespec="seconds"),
+           "by": (by or "")[:64] or None, "note": (note or "")[:200] or None}
+    acks = read_acks(path)
+    acks.append(rec)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"acks": acks[-200:]}, indent=2, ensure_ascii=False),
+                   encoding="utf-8")
+    tmp.chmod(0o640)
+    tmp.replace(path)
+    return rec
+
+
+UNACKED_SOURCE_MSG = ("{kinds} via ssh-gate from {src}{host}, a source this host does "
+                      "not know, not acknowledged{key} — {n} operation(s) {span}{jobs}")
+
+
 def new_source_findings(records: list[dict], now: datetime, is_known,
                         exemptions: list[str] | None = None,
-                        describe=None) -> list[Finding]:
+                        describe=None, acks: list[dict] | None = None) -> list[Finding]:
     """MEDIUM per source whose first operation is less than NEW_SOURCE_DAYS
     old and which ``is_known(address)`` does not trust; HIGH when it also set
     the console's fail2ban exemption to itself, which is what a stolen key
@@ -292,10 +344,15 @@ def new_source_findings(records: list[dict], now: datetime, is_known,
     already ignores, listed in the detail. Pure."""
     first: dict[str, datetime] = {}
     ops: dict[str, list[dict]] = {}
+    acked: dict[str, datetime | None] = {}
     for r in records:
         c, t = r.get("client"), _t(r)
         if not c or t is None or r.get("kind") in _NOT_REMOTE:
             continue
+        if c not in acked:
+            acked[c] = acked_until(c, acks or [])
+        if acked[c] is not None and t <= acked[c]:
+            continue                      # #467: acknowledged as yours
         if c not in first or t < first[c]:
             first[c] = t
         ops.setdefault(c, []).append(r)
@@ -308,6 +365,13 @@ def new_source_findings(records: list[dict], now: datetime, is_known,
             # operations of the notice window stay at medium
             recent = [r for r in ops[c] if (r.get("kind") or "config.set") in SENSITIVE
                       and (t := _t(r)) is not None and now - t <= timedelta(days=NOTICE_DAYS)]
+            # #467: a host-changing operation stays (medium) until acknowledged,
+            # however old; a source that only rebuilt reports falls away.
+            unacked = not recent
+            if unacked:
+                recent = sorted((r for r in ops[c]
+                                 if (r.get("kind") or "config.set") in SENSITIVE),
+                                key=lambda r: _t(r) or t0)[-5:]
             if recent:
                 kinds = list(dict.fromkeys(r.get("kind") or "config.set" for r in recent))
                 keys = sorted({r["key"] for r in recent if r.get("key")})
@@ -315,16 +379,22 @@ def new_source_findings(records: list[dict], now: datetime, is_known,
                         "host": describe(c) if describe else "",
                         "key": f" (key {', '.join(keys)})" if keys else "",
                         "n": str(len(recent)), "span": _span(recent), "jobs": _jobs(recent)}
+                msg = UNACKED_SOURCE_MSG if unacked else UNKNOWN_SOURCE_MSG
+                window = (f"host-changing operation(s) older than {NOTICE_DAYS} days, the "
+                          f"last {len(recent)} shown," if unacked else
+                          f"{len(recent)} operation(s) in the last {NOTICE_DAYS} days")
                 out.append(Finding(
                     service="kevward", kind=FindingKind.CONFIG, severity=Severity.MEDIUM,
-                    title=UNKNOWN_SOURCE_MSG.format(**args),
+                    title=msg.format(**args),
                     ident=f"gate-source:unknown:{c}",
-                    title_msg=UNKNOWN_SOURCE_MSG, title_args=args,
-                    detail=(f"{len(recent)} operation(s) in the last {NOTICE_DAYS} days from "
-                            f"{c} (first seen {t0.isoformat(timespec='seconds')}), which is in "
+                    title_msg=msg, title_args=args,
+                    detail=(f"{window} from {c} (first seen "
+                            f"{t0.isoformat(timespec='seconds')}), which is in "
                             "neither fail2ban's ignoreip, kevward's firewall allowlist nor "
-                            "[ssh_gate] known_sources. If this is your console, add its "
-                            "address to [ssh_gate] known_sources; if not, revoke the "
+                            "[ssh_gate] known_sources. If it was you once (a hotel or public "
+                            f"Wi-Fi), run `sudo kevward ssh-gate ack {c}`: shown again only if "
+                            "it operates again. If it is your console's usual address, "
+                            f"`sudo kevward setup --known-source {c}`. If not you, revoke the "
                             "console's operate key.")))
             continue
         recs = ops[c]
@@ -354,9 +424,10 @@ def new_source_findings(records: list[dict], now: datetime, is_known,
                        "is also what someone with a stolen key would do first. "
                        if selfx else "")
                     + (f"fail2ban already ignores: {', '.join(others)}. " if others else "")
-                    + "If it was you (another network), add it to [ssh_gate] known_sources "
-                    f"or ignore this; shown for {NEW_SOURCE_DAYS} days. If not, revoke the "
-                    "console's operate key.")))
+                    + f"If it was you once (another network), `sudo kevward ssh-gate ack {c}`; "
+                    f"if it is an address you always use, `sudo kevward setup --known-source "
+                    f"{c}`. Until then it stays (medium after {NEW_SOURCE_DAYS} days). If not "
+                    "you, revoke the console's operate key.")))
     return out
 
 
@@ -382,4 +453,5 @@ def host_new_source_findings(cfg, changes_file: Path, now: datetime | None = Non
             cache[addr] = describe_source(addr, asn=bool(getattr(cfg.ssh_gate, "lookup_asn",
                                                                   False)))
         return cache[addr]
-    return new_source_findings(records, now, known, exemptions=f2b, describe=describe)
+    return new_source_findings(records, now, known, exemptions=f2b, describe=describe,
+                               acks=read_acks())

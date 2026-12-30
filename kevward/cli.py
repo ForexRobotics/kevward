@@ -510,9 +510,43 @@ def cmd_uninstall(args) -> int:
 
 
 def cmd_ssh_gate(args) -> int:
+    if args.action == "ack":                       # #467: on the host, by an admin
+        return _cmd_ssh_gate_ack(args)
+    if args.action or not args.role:
+        print("usage: kevward ssh-gate --role read|operate   (forced command)\n"
+              "       kevward ssh-gate ack ADDRESS [--note TEXT]", file=sys.stderr)
+        return 2
     from .ssh_gate import main as gate_main
 
     return gate_main(args.role, args.config, args.key_name)
+
+
+def _cmd_ssh_gate_ack(args) -> int:
+    import os
+
+    from .gate_sources import add_ack
+
+    if args.role or os.environ.get("SSH_ORIGINAL_COMMAND") is not None:
+        print("error: ack is run on the host by an administrator, not through ssh-gate",
+              file=sys.stderr)
+        return 2
+    if not args.address:
+        print("error: kevward ssh-gate ack ADDRESS", file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("error: run as root (sudo kevward ssh-gate ack ...)", file=sys.stderr)
+        return 2
+    try:
+        rec = add_ack(args.address, by=os.environ.get("SUDO_USER") or "root", note=args.note)
+    except ValueError:
+        print(f"error: not an address or CIDR: {args.address}", file=sys.stderr)
+        return 2
+    except OSError as e:
+        print(f"error: cannot write the acknowledgement: {e}", file=sys.stderr)
+        return 1
+    print(f"acknowledged {rec['address']} at {rec['acked_at']}: its operations so far are "
+          "yours; a later one is shown again. (Not added to known_sources.)")
+    return 0
 
 
 def _write_last_run(report_dir: Path, record: dict) -> None:
@@ -671,6 +705,16 @@ def _cmd_report(args) -> Path:
             result.services.append(_SR(service="firewall", present=True, findings=fwf))
     except Exception:
         pass
+    # apt run by hand (#467): what changed outside ssh-gate / kevward / unattended-upgrades.
+    try:
+        from . import apply_history as _ah2
+        from .model import ServiceReport
+
+        _mf = _ah2.manual_host_findings()
+        if _mf:
+            result.services.append(ServiceReport(service="apt", present=True, findings=_mf))
+    except Exception:
+        pass  # never break a report
     # OS release support (#464): alert as the end of security updates nears.
     try:
         from . import os_support as _os
@@ -1225,7 +1269,12 @@ def build_parser() -> argparse.ArgumentParser:
         "ssh-gate",
         help="forced command for console keys: one JSON request on stdin (#185)",
     )
-    sg.add_argument("--role", required=True, choices=["read", "operate"])
+    sg.add_argument("action", nargs="?", choices=["ack"],
+                    help="ack ADDRESS: mark an unknown source's operations so far as yours "
+                    "(one-off; not known_sources) (#467)")
+    sg.add_argument("address", nargs="?", help="for ack: the address or CIDR")
+    sg.add_argument("--note", help="for ack: why (kept with the acknowledgement)")
+    sg.add_argument("--role", choices=["read", "operate"])
     sg.add_argument("--key-name", help="name of the key this forced command is on "
                     "(written by `kevward setup`; recorded in the change log, #223)")
     sg.add_argument("-c", "--config", help="path to config.toml")

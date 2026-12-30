@@ -100,7 +100,10 @@ def titles(st):
 
 def test_findings():
     assert ub.findings(None, Config(), now=T) == []
-    assert titles({"schema_version": 1, "products": [prod()]}) == []
+    ok = titles({"schema_version": 1, "products": [prod()]})       # #467: say it is fine
+    assert len(ok) == 1 and ok[0][0] == "INFO" and ok[0][1].startswith("backup ok")
+    fs = ub.findings({"products": [prod()]}, Config(), now=T)
+    assert "hokaku-app" in fs[0].detail and fs[0].ident == "backup:ok"
     assert titles({"schema_version": 1, "products": [prod(age_h=30)]}) == \
         [("LOW", "no successful backup of hokaku-app for 30 h")]
     assert titles({"products": [prod(result="fail", failed_at="x", error="store down")]})[0] \
@@ -115,7 +118,8 @@ def test_findings():
     bad = {"at": "2026-12-25T05:00:00+09:00", "result": "fail"}
     assert titles({"products": [prod(verify=bad)]}) == [
         ("LOW", "verify of hokaku-app's backups failed")]
-    assert titles({"error": "boom"})[0][0] == "MEDIUM"
+    assert titles({"error": "boom"})[0] == (
+        "MEDIUM", "backup status unavailable: unheardbell could not be read")
 
 
 def test_status_runs_checked_binary():
@@ -134,7 +138,8 @@ def test_status_runs_checked_binary():
     assert ub.status(Config(), runner=runner, check=missing) is None
 
 
-def test_upgrade_check_backup_item(tmp_path):
+def test_upgrade_check_backup_item(tmp_path, monkeypatch):
+    monkeypatch.setattr(ub, "time", SimpleNamespace(time=lambda: T))   # fixed "now"
     cfg = Config()
     env = uc.Env(root=str(tmp_path))
     st = {"schema_version": 1, "products": [prod(), prod("system", age_h=1)]}

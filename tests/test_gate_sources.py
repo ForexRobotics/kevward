@@ -59,10 +59,15 @@ def test_old_and_known_sources_are_quiet():
          if CONSOLE in f.title]
     assert t == [f"self.update, apply.start via ssh-gate from {CONSOLE}, a source this "
                  "host does not know — 3 operation(s) 11-20 01:00–11-26 00:00 UTC"]
-    # report rebuilds are not sensitive; nothing older than the notice window
+    # report rebuilds are not sensitive and fall away; an old apply stays until
+    # acknowledged (#467)
     quiet = [rec("2026-11-25T00:00:00+00:00", "198.51.100.9", "report.refresh"),
              rec("2026-11-10T00:00:00+00:00", "198.51.100.10", "apply.start")]
-    assert gs.new_source_findings(quiet, NOW.replace(day=28), lambda a: False) == []
+    fs = gs.new_source_findings(quiet, NOW.replace(day=28), lambda a: False)
+    assert [f.title for f in fs] == [
+        "apply.start via ssh-gate from 198.51.100.10, a source this host does not know, "
+        "not acknowledged — 1 operation(s) 11-10 00:00 UTC"]
+    assert fs[0].severity == Severity.MEDIUM and "ssh-gate ack 198.51.100.10" in fs[0].detail
 
 
 def test_setup_and_local_records_ignored():
@@ -220,3 +225,25 @@ def test_known_sources_still_silences():
         p = Path(d) / "c.jsonl"
         p.write_text("".join(json.dumps(r) + "\n" for r in SELF_EXEMPT))
         assert gs.host_new_source_findings(cfg, p, NOW, f2b=[], fw_allow=None) == []
+
+
+def test_ack_is_one_off(tmp_path):                                    # #467
+    path = tmp_path / "acks.json"
+    old = [rec("2026-11-10T00:00:00+00:00", "198.51.100.10", "apply.start")]
+    acked_at = datetime(2026, 11, 20, tzinfo=timezone.utc)
+    gs.add_ack("198.51.100.10", by="kt", note="hotel wifi", now=acked_at, path=path)
+    acks = gs.read_acks(path)
+    assert acks[0]["by"] == "kt" and acks[0]["note"] == "hotel wifi"
+    later = NOW.replace(day=28)
+    assert gs.new_source_findings(old, later, lambda a: False, acks=acks) == []
+    # it operates again after the ack: shown again (as NEW when recent)
+    again = old + [rec("2026-11-27T00:00:00+00:00", "198.51.100.10", "reboot.schedule")]
+    fs = gs.new_source_findings(again, later, lambda a: False, acks=acks)
+    assert len(fs) == 1 and fs[0].title.startswith("NEW source: reboot.schedule")
+    # a CIDR ack covers the network
+    gs.add_ack("203.0.113.0/24", by=None, note=None, now=acked_at, path=path)
+    other = [rec("2026-11-10T00:00:00+00:00", "203.0.113.7", "apply.start")]
+    assert gs.new_source_findings(other, later, lambda a: False,
+                                  acks=gs.read_acks(path)) == []
+    with pytest.raises(ValueError):
+        gs.add_ack("not-an-ip", by=None, note=None, path=path)
