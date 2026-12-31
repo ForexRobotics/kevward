@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- jails (#475): kevward's jail files set `backend = auto`, so a `backend = systemd`
+  default (Ubuntu/Debian) does not make recidive read the journal instead of
+  /var/log/fail2ban.log; the log check after the reload retries for 10 s and the
+  error says what fail2ban answered. (0.46.0 rolled back on www2.)
+
 ## 0.46.0
 
 - jails (#472): `kevward jails plan | apply | enable NAME | disable NAME`

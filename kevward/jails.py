@@ -205,12 +205,19 @@ def render(p: JailPlan) -> str:
             "# kevward rewrites or removes this file; change [fail2ban] jails in\n"
             "# kevward's config (`kevward jails enable/disable`) instead.\n"
             f"[{p.jail}]\nenabled = true\n"
+            # Ubuntu/Debian may set backend = systemd in [DEFAULT]; these jails
+            # read log files (recidive: fail2ban.log, which is not in the journal).
+            "backend = auto\n"
             f"logpath = {(chr(10) + '          ').join(p.logpath)}\n")
 
 
 # --- apply ---------------------------------------------------------------------------
 
-def apply(lines: list[JailPlan], *, f2b: Path = F2B_DIR, runner=None) -> dict:
+VERIFY_TRIES, VERIFY_WAIT = 5, 2.0
+
+
+def apply(lines: list[JailPlan], *, f2b: Path = F2B_DIR, runner=None,
+          sleep=time.sleep) -> dict:
     """Write / remove kevward's jail files, check, reload, verify; put the old
     files back on any failure. Returns {"written", "removed", "errors"}."""
     from .setup import _atomic
@@ -250,10 +257,17 @@ def apply(lines: list[JailPlan], *, f2b: Path = F2B_DIR, runner=None) -> dict:
     if r.rc != 0:
         return restore("fail2ban-client reload failed: " + (r.err or r.out).strip()[:200])
     for j in want:
-        s = runner(["fail2ban-client", "get", j, "logpath"], timeout=20)
-        if s.rc != 0 or not any(lp in (s.out or "") for lp in
-                                next(p.logpath for p in lines if p.jail == j)):
-            return restore(f"jail {j} did not come up reading its log")
+        paths = next(p.logpath for p in lines if p.jail == j)
+        s = None
+        for i in range(VERIFY_TRIES):      # the reload may still be starting jails
+            s = runner(["fail2ban-client", "get", j, "logpath"], timeout=20)
+            if s.rc == 0 and any(lp in (s.out or "") for lp in paths):
+                break
+            sleep(VERIFY_WAIT if i < VERIFY_TRIES - 1 else 0)
+        else:
+            said = " ".join(((s.out or "") + " " + (s.err or "")).split())[:200]
+            return restore(f"jail {j} did not come up reading {', '.join(paths)} "
+                           f"(fail2ban-client get {j} logpath: {said or 'no output'})")
     return {"written": sorted(changed), "removed": sorted(drop), "errors": []}
 
 
