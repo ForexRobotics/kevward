@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- firewall (#470): the daily refill renews every IP with a ban in
+  `fail2ban.log*`, not only the top 50 (on www most entries expired unrenewed).
+  Repeat offenders — banned by fail2ban's `recidive` jail, or with
+  `[firewall] repeat_min_bans` (3) or more bans — get `repeat_ttl_days` (90,
+  clamped to 1–365) instead of `ttl_days`. A renewal never shortens an entry.
+  `firewall plan` shows how many are repeat offenders; `firewall_expiry` gains
+  `repeat_entries`; the top-up result gains `repeat`.
+
 ## 0.45.0
 
 - ssh-gate sources (#467): an unknown source that changed the host stays at
