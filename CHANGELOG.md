@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.47.0
 
 - ssh-gate (#477): `jails.plan` (read), `jails.apply` and `jails.enable
   {"jails": [...]}` (operate) so the console can set up fail2ban jails. Only
