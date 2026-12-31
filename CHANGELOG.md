@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.46.0
 
 - jails (#472): `kevward jails plan | apply | enable NAME | disable NAME`
   turns on fail2ban's own filters beyond sshd where the service runs and its
