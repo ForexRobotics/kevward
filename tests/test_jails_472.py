@@ -59,7 +59,7 @@ def test_operator_jails_and_our_files(tmp_path):
 
 def test_render():
     t = jl.render(jl.JailPlan("postfix", "enable", "", [jl.MAIL_LOG]))
-    assert "[postfix]\nenabled = true\nlogpath = /var/log/mail.log\n" in t
+    assert "[postfix]\nenabled = true\nbackend = auto\nlogpath = /var/log/mail.log\n" in t
     assert t.startswith("# Written by kevward (#472)")
 
 
@@ -100,8 +100,10 @@ def test_apply_puts_old_files_back(tmp_path):
     assert (jd / "kevward-jail-postfix.local").read_text() == "old"
     assert not (jd / "kevward-jail-recidive.local").exists()
     # the jail did not come up reading its log
-    res = jl.apply(lines, f2b=tmp_path, runner=Runner(logpath="/elsewhere"))
-    assert "did not come up" in res["errors"][0]
+    r = Runner(logpath="/elsewhere")
+    res = jl.apply(lines, f2b=tmp_path, runner=r, sleep=lambda s: None)
+    assert "did not come up" in res["errors"][0] and "/elsewhere" in res["errors"][0]
+    assert sum(1 for c in r.calls if c[1] == "get") == jl.VERIFY_TRIES
     assert (jd / "kevward-jail-postfix.local").read_text() == "old"
 
 
@@ -145,3 +147,22 @@ def test_cli_enable(monkeypatch, tmp_path, capsys):
     assert applied
     bad = p.parse_args(["jails", "enable", "sshd", "-c", str(conf)])
     assert bad.func(bad) == 2
+
+
+def test_apply_waits_for_the_jail(tmp_path):                          # #475
+    (tmp_path / "jail.d").mkdir()
+
+    class Slow(Runner):
+        n = 0
+
+        def __call__(self, argv, timeout=None):
+            if argv[1] == "get":
+                Slow.n += 1
+                if Slow.n < 3:
+                    self.calls.append(argv)
+                    return Cmd(255, "", "Sorry but the jail 'recidive' does not exist")
+            return super().__call__(argv, timeout)
+
+    lines = [jl.JailPlan("recidive", "enable", "", [jl.F2B_LOG], True)]
+    res = jl.apply(lines, f2b=tmp_path, runner=Slow(), sleep=lambda s: None)
+    assert res["written"] == ["recidive"] and res["errors"] == []

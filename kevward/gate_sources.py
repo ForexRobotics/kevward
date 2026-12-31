@@ -37,7 +37,8 @@ NOTICE_DAYS = 7                      # the change log's notice window (#185)
 # Operations that change the host, kept at medium from an unknown source (#379).
 SENSITIVE = {"reboot.schedule", "reboot.cancel", "apply.start", "apply.finish",
              "client.exempt", "client.exempt_clear", "policy.apply", "self.update",
-             "config.set", "pqc.install", "pqc.uninstall", "schedule.install"}
+             "config.set", "pqc.install", "pqc.uninstall", "schedule.install",
+             "jails.apply", "jails.enable"}
 # Change-log kinds that are not operations from a console.
 _NOT_REMOTE = {"setup"}
 
