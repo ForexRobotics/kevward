@@ -121,26 +121,39 @@ class Candidate:
     ip: str
     reason: str
     score: int
+    repeat: bool = False       # #470: gets [firewall] repeat_ttl_days
 
 
-def gather_candidates(min_sshd_failures: int = 20) -> list[Candidate]:
+REPEAT_TTL_MAX_DAYS = 365.0
+
+
+def gather_candidates(min_sshd_failures: int = 20, repeat_min_bans: int = 3,
+                      *, fb: dict | None = None, bans=None, lw: dict | None = None
+                      ) -> list[Candidate]:
     """High-confidence attacker IPs from this host's own evidence.
 
-    Strong: IPs fail2ban banned (now, or repeatedly in its logs).
-    Medium: sshd auth failures at/above the threshold.
-    Single stray failures never qualify.
+    Strong: IPs fail2ban banned (now, or in any of its logs: every IP, not
+    just the top 50, #470). Medium: sshd auth failures at/above the threshold.
+    Single stray failures never qualify. ``repeat``: banned by the recidive
+    jail, or ``repeat_min_bans``+ ban events in the logs.
     """
     cands: dict[str, Candidate] = {}
 
-    fb = fail2ban.collect()
+    fb = fail2ban.collect() if fb is None else fb
+    bans = fail2ban.historical_bans() if bans is None else bans
     for jail, ips in fb.get("live_by_jail", {}).items():
         for ip in ips:
-            cands[ip] = Candidate(ip, f"fail2ban:{jail} (banned now)", 100)
-    for ip, n in fb.get("top_offenders", []):
+            cands[ip] = Candidate(ip, f"fail2ban:{jail} (banned now)", 100,
+                                  repeat=jail == "recidive")
+    for ip, n in sorted(bans.items(), key=lambda kv: -kv[1]):
+        rep = n >= max(1, int(repeat_min_bans))
         if ip not in cands:
-            cands[ip] = Candidate(ip, f"fail2ban ban events x{n}", 90)
+            cands[ip] = Candidate(ip, f"fail2ban ban events x{n}", 90, repeat=rep)
+        elif rep and not cands[ip].repeat:
+            cands[ip].repeat = True
+            cands[ip].reason += f", ban events x{n}"
 
-    lw = logwatch.collect()
+    lw = logwatch.collect() if lw is None else lw
     for ip, n in lw.get("ssh_failed_logins", []):
         if n >= min_sshd_failures and ip not in cands:
             cands[ip] = Candidate(ip, f"sshd auth failures x{n}", min(80, int(n)))
@@ -410,32 +423,77 @@ def parse_expires(listing: str) -> list[int]:
     return [_duration_s(m) for m in re.findall(r"expires\s+([0-9dhms]+)", listing)]
 
 
-def expiry_summary(left: list[int], now_ts: int | None = None) -> dict:
+_ELEM = re.compile(r"([0-9a-fA-F:.]+)\s+timeout\s+([0-9dhms]+)\s+expires\s+([0-9dhms]+)")
+
+
+def parse_elements(listing: str) -> dict[str, tuple[int, int]]:
+    """{ip: (timeout_s, left_s)} from an ``nft list set`` output. Pure."""
+    return {m.group(1): (_duration_s(m.group(2)), _duration_s(m.group(3)))
+            for m in _ELEM.finditer(listing)}
+
+
+def element_times() -> dict[str, tuple[int, int]]:
+    """parse_elements() over blocklist4 + blocklist6; {} without nft/root."""
+    out: dict[str, tuple[int, int]] = {}
+    if not (nft_available() and is_root()):
+        return out
+    for setname in (SET4, SET6):
+        r = _nft(["list", "set", "inet", TABLE, setname])
+        if r.ok:
+            out.update(parse_elements(r.out))
+    return out
+
+
+def repeat_ttl(days: float) -> float:
+    try:
+        d = float(days)
+    except (TypeError, ValueError):
+        return 90.0
+    return min(max(d, 1.0), REPEAT_TTL_MAX_DAYS)
+
+
+def split_refresh(keep: list[str], repeat: set[str], times: dict[str, tuple[int, int]],
+                  ttl_s: int) -> tuple[list[str], list[str]]:
+    """(normal, repeat) IPs to refresh. Never shortens: a normal-TTL refresh
+    skips an entry with more than ``ttl_s`` left (e.g. a former repeat
+    offender, which runs out on its own). Pure."""
+    rep = [ip for ip in keep if ip in repeat]
+    normal = [ip for ip in keep if ip not in repeat and times.get(ip, (0, 0))[1] <= ttl_s]
+    return normal, rep
+
+
+def expiry_summary(left: list[int], now_ts: int | None = None,
+                   timeouts: list[int] | None = None, ttl_s: int | None = None) -> dict:
     """When the evidence entries run out (2026-12-05: all on the same day).
     Pure apart from the clock."""
     import time
 
     now_ts = int(time.time()) if now_ts is None else now_ts
+    repeat_n = sum(1 for t in timeouts or [] if ttl_s and t > ttl_s)   # #470
     if not left:
-        return {"entries": 0, "earliest": None, "within_1d": 0, "within_7d": 0}
+        return {"entries": 0, "earliest": None, "within_1d": 0, "within_7d": 0,
+                "repeat_entries": 0}
     first = min(left)
-    return {"entries": len(left),
+    return {"entries": len(left), "repeat_entries": repeat_n,
             "earliest": datetime.fromtimestamp(now_ts + first, timezone.utc)
                                 .isoformat(timespec="seconds"),
             "within_1d": sum(1 for s in left if s <= 86400),
             "within_7d": sum(1 for s in left if s <= 7 * 86400)}
 
 
-def evidence_expiry() -> dict | None:
-    """expiry_summary() of blocklist4 + blocklist6, or None without nft/root."""
+def evidence_expiry(ttl_days: float = 14.0) -> dict | None:
+    """expiry_summary() of blocklist4 + blocklist6, or None without nft/root.
+    ``repeat_entries``: those with a timeout longer than ``ttl_days`` (#470)."""
     if not (nft_available() and is_root()):
         return None
     left: list[int] = []
+    timeouts: list[int] = []
     for setname in (SET4, SET6):
         r = _nft(["list", "set", "inet", TABLE, setname])
         if r.ok:
             left += parse_expires(r.out)
-    return expiry_summary(left)
+            timeouts += [t for t, _ in parse_elements(r.out).values()]
+    return expiry_summary(left, timeouts=timeouts, ttl_s=ttl_seconds(ttl_days))
 
 
 def saved_at(path: str = PERSIST_FILE) -> str | None:
@@ -812,9 +870,34 @@ def evidence_drop_findings(prev_sizes: dict | None, sizes: dict | None,
                            "with each report when [firewall] refresh_daily is on. " + fix)]
 
 
+def _add_and_refresh(data: dict, ttl_days: float, repeat_days: float) -> tuple[int, int, list]:
+    """Add new evidence and refresh what is still backed by it, repeat
+    offenders with the longer TTL (#470). Returns (added, refreshed, errors)."""
+    ttl, rttl = ttl_seconds(ttl_days), ttl_seconds(repeat_ttl(repeat_days))
+    repeat = {c.ip for c in data.get("selected", []) if c.repeat}
+    new = [c.ip for c in data["to_add"]]
+    keep = [ip for ip in data["already_present"] if ip not in data["cidr_covered"]]
+    normal, rep = split_refresh(keep, repeat, element_times() if keep else {}, ttl)
+    added = refreshed = 0
+    errors: list[str] = []
+    for fn, ips, t in ((add_elements, [ip for ip in new if ip not in repeat], ttl),
+                       (add_elements, [ip for ip in new if ip in repeat], rttl),
+                       (refresh_elements, normal, ttl), (refresh_elements, rep, rttl)):
+        if not ips:
+            continue
+        n, e = fn(ips, t)
+        errors += e
+        if fn is add_elements:
+            added += n
+        else:
+            refreshed += n
+    return added, refreshed, errors
+
+
 def top_up(*, ttl_days: float, min_sshd: int, extra_allow: list[str],
            block: list[str], persist: bool, allow_gateway: bool = True,
-           gateways=None) -> dict | None:
+           gateways=None, repeat_ttl_days: float = 90.0,
+           repeat_min_bans: int = 3) -> dict | None:
     """The daily top-up (run with the report): add new evidence IPs, give the
     ones still backed by evidence a fresh TTL, and save the ruleset. Only on a
     host where the blocklist is in use and the table is loaded (a missing table
@@ -827,18 +910,15 @@ def top_up(*, ttl_days: float, min_sshd: int, extra_allow: list[str],
         gws = (gateways if gateways is not None else multipass_gateways()) \
             if allow_gateway else []
         allow = list(extra_allow) + [g for g in gws if g not in extra_allow]
-        data = _plan_data(min_sshd, allow, block)
-        ttl = ttl_seconds(ttl_days)
-        added, errors = add_elements([c.ip for c in data["to_add"]], ttl)
-        keep = [ip for ip in data["already_present"] if ip not in data["cidr_covered"]]
-        refreshed, rerr = refresh_elements(keep, ttl)
-        errors += rerr
+        data = _plan_data(min_sshd, allow, block, repeat_min_bans)
+        added, refreshed, errors = _add_and_refresh(data, ttl_days, repeat_ttl_days)
         saved = None
         if persist and (added or refreshed):
             saved, msg = persist_ruleset()
             if not saved:                   # say why (#384), not just "not saved"
                 errors.append(f"could not save the blocklist for the next boot: {msg}")
         return {"added": added, "refreshed": refreshed, "persisted": saved,
+                "repeat": sum(1 for c in data.get("selected", []) if c.repeat),
                 "errors": errors}
     except Exception as e:  # noqa: BLE001 - a top-up must never break a report
         return {"added": 0, "refreshed": 0, "persisted": None, "errors": [str(e)[:200]]}
@@ -859,9 +939,9 @@ def flush_table() -> tuple[bool, str]:
 # CLI orchestration (kept here so cli.py stays thin)
 # --------------------------------------------------------------------------- #
 def _plan_data(min_sshd: int, extra_allow: list[str],
-               block: list[str] | None = None) -> dict:
+               block: list[str] | None = None, repeat_min_bans: int = 3) -> dict:
     allow = Allowlist.build(extra_allow, current_admin_ips())
-    candidates = gather_candidates(min_sshd)
+    candidates = gather_candidates(min_sshd, repeat_min_bans)
     selected = select(candidates, allow)
     skipped = [c for c in candidates if allow.allows(c.ip)]
     present: set[str] = set()
@@ -1037,13 +1117,14 @@ def run_cli(action: str, *, ttl_days: float, min_sshd: int,
             check_dnsbl: bool = False, require_reputation: bool = False,
             dnsbl_zone: str = "zen.spamhaus.org", dnsbl_resolver: str | None = None,
             dnsbl_top_n: int = 10, dnsbl_cache_days: float = 7.0,
-            allow_gateway: bool = True, gateways=None) -> int:
+            allow_gateway: bool = True, gateways=None, repeat_ttl_days: float = 90.0,
+            repeat_min_bans: int = 3) -> int:
     block = list(block or [])
     gws = (gateways if gateways is not None else multipass_gateways()) \
         if allow_gateway else []
     extra_allow = list(extra_allow) + [g for g in gws if g not in extra_allow]
     if action in ("plan", "apply"):
-        data = _plan_data(min_sshd, extra_allow, block)
+        data = _plan_data(min_sshd, extra_allow, block, repeat_min_bans)
         to_add = data["to_add"]
         rep: dict[str, str] = {}
         if check_dnsbl:
@@ -1058,6 +1139,8 @@ def run_cli(action: str, *, ttl_days: float, min_sshd: int,
                 "nft_available": data["nft_available"],
                 "root": data["root"],
                 "ttl_days": ttl_days,
+                "repeat_ttl_days": repeat_ttl(repeat_ttl_days),
+                "repeat": sum(1 for c in data.get("selected", []) if c.repeat),
                 "candidates": data["candidates"],
                 "to_add": [vars(c) for c in to_add],
                 "already_present": data["already_present"],
@@ -1088,9 +1171,14 @@ def run_cli(action: str, *, ttl_days: float, min_sshd: int,
                   f"allowlisted (never blocked): {len(data['allowlisted_skipped'])}  "
                   f"already in set: {len(data['already_present'])}  "
                   f"covered by permanent CIDR: {len(data['cidr_covered'])}")
-            print(f"would add {len(to_add)} IP(s)  (TTL {ttl_days:g}d):")
+            nrep = sum(1 for c in data.get("selected", []) if c.repeat)
+            print(f"repeat offenders (TTL {repeat_ttl(repeat_ttl_days):g}d): {nrep}  "
+                  f"(recidive, or {repeat_min_bans}+ fail2ban bans)")
+            print(f"would add {len(to_add)} IP(s)  (TTL {ttl_days:g}d, repeat "
+                  f"{repeat_ttl(repeat_ttl_days):g}d):")
             for c in to_add[:100]:
                 tag = f"  [DNSBL: {rep[c.ip]}]" if c.ip in rep else ""
+                tag += "  [repeat]" if c.repeat else ""
                 print(f"  + {c.ip:<39} {c.reason}{tag}")
             if len(to_add) > 100:
                 print(f"  ... and {len(to_add) - 100} more")
@@ -1116,13 +1204,12 @@ def run_cli(action: str, *, ttl_days: float, min_sshd: int,
         allow_cidrs = list(_DEFAULT_ALLOW) + list(extra_allow) + sorted(session_admin_ips())
         apply_allowset(allow_cidrs)
         perm_added, perm_err = apply_blockset(block)
-        added, errors = add_elements([c.ip for c in to_add], ttl_seconds(ttl_days))
         # IPs already blocked and still backed by evidence get a fresh TTL;
         # otherwise everything loaded at boot expires on the same day
         # (2026-12-05: 14 days after a reboot, nothing left).
-        keep = [ip for ip in data["already_present"] if ip not in data["cidr_covered"]]
-        refreshed, rerr = refresh_elements(keep, ttl_seconds(ttl_days))
-        errors += perm_err + rerr
+        added, refreshed, errors = _add_and_refresh({**data, "to_add": to_add}, ttl_days,
+                                                    repeat_ttl_days)
+        errors += perm_err
         # Evidence entries a permanent CIDR now covers are redundant: drop them
         # so `firewall list` shows what is actually new (still blocked by CIDR).
         pruned, prune_err = prune_covered(sorted(set(block) | set(current_block_cidrs())))

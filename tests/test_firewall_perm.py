@@ -125,7 +125,7 @@ def test_plan_skips_candidates_inside_permanent_cidr(monkeypatch):
     cands = [fw.Candidate("77.239.124.78", "sshd auth failures x100", 80),
              fw.Candidate("185.244.235.133", "sshd auth failures x768", 80),
              fw.Candidate("109.160.32.30", "sshd auth failures x50", 50)]
-    monkeypatch.setattr(fw, "gather_candidates", lambda n: list(cands))
+    monkeypatch.setattr(fw, "gather_candidates", lambda *a: list(cands))
     monkeypatch.setattr(fw, "current_admin_ips", lambda: set())
     monkeypatch.setattr(fw, "nft_available", lambda: True)
     monkeypatch.setattr(fw, "is_root", lambda: True)

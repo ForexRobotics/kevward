@@ -526,7 +526,7 @@ def op_defense_status(cfg: Config, args: dict, role: str, *, live=None) -> dict:
         att = (live or (lambda: {
             "firewall_state": fw.table_state(),
             "firewall_sizes": fw.set_sizes(),
-            "firewall_expiry": fw.evidence_expiry(),
+            "firewall_expiry": fw.evidence_expiry(cfg.firewall.ttl_days),
             "firewall": {k: list(v) for k, v in fw.drop_counters().items()},
             "firewall_since": fw.counters_since(),
             "firewall_saved_at": fw.saved_at(),

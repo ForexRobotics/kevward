@@ -33,9 +33,10 @@ def test_parse_expires_and_summary():
     assert left == [13 * 86400 + 23 * 3600 + 59 * 60 + 2, 6 * 86400 + 3600, 20 * 3600 + 180]
     s = fw.expiry_summary(left, NOW)
     assert s == {"entries": 3, "earliest": "2026-12-06T20:03:00+00:00",
-                 "within_1d": 1, "within_7d": 2}
+                 "within_1d": 1, "within_7d": 2, "repeat_entries": 0}
     assert fw.expiry_summary([], NOW) == {"entries": 0, "earliest": None,
-                                          "within_1d": 0, "within_7d": 0}
+                                          "within_1d": 0, "within_7d": 0,
+                                          "repeat_entries": 0}
 
 
 def test_jail_settings(monkeypatch):

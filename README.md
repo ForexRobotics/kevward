@@ -166,6 +166,11 @@ sudo kevward firewall flush --yes     # remove kevward's set (reverts the change
   …]` (or `--block`), the mirror of `allow`. CIDR or single IP, no TTL.
 - **Survives reboots**: `apply` installs a kevward-owned systemd unit that
   re-applies the blocklist on boot. Opt out with `--no-persist`.
+- **Repeat offenders stay longer** (#470): an IP fail2ban's `recidive` jail
+  banned, or with `repeat_min_bans` (3) or more bans in `fail2ban.log*`, gets
+  `repeat_ttl_days` (90, at most 365) instead of `ttl_days`. Every IP with a
+  ban in the logs is renewed each morning (no top-50 cap), and a renewal
+  never shortens an entry.
 - Uses **nftables named sets** (O(1) lookup), which scale to thousands of IPs
   where a per-rule firewall does not. kevward only ever touches its own table.
 
@@ -175,8 +180,8 @@ sudo kevward firewall apply --yes --block 109.160.32.0/24
 sudo kevward firewall list             # allow / evidence / permanent sets + unit
 ```
 
-Tune it in `[firewall]` (`ttl_days`, `min_sshd_failures`, `allow`, `block`,
-`persist`) — see `config.example.toml`.
+Tune it in `[firewall]` (`ttl_days`, `repeat_ttl_days`, `repeat_min_bans`,
+`min_sshd_failures`, `allow`, `block`, `persist`) — see `config.example.toml`.
 
 #### Optional: DNSBL reputation cross-check
 

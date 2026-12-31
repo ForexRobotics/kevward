@@ -31,6 +31,12 @@ JA: dict[str, str] = {
         "ブロックリストの各項目の有効期間（日）。過ぎると自動で外れます。",
     "Minimum sshd auth failures for an IP to qualify (fail2ban bans always do).":
         "ブロック候補にする sshd の認証失敗回数の下限（fail2ban が BAN したものは常に候補）。",
+    "TTL (days, 1-365) for repeat offenders: banned by fail2ban's recidive jail, "
+    "or with repeat_min_bans or more bans in fail2ban.log* (#470).":
+        "繰り返し来る相手の有効期間（日、1〜365）。fail2ban の recidive で BAN されたか、"
+        "fail2ban.log* に repeat_min_bans 回以上 BAN の記録がある IP が対象です（#470）。",
+    "Ban events in fail2ban.log* that make an IP a repeat offender (#470).":
+        "繰り返し来る相手とみなす、fail2ban.log* の BAN の回数（#470）。",
     "Extra CIDRs/IPs that must never be blocked (added to the built-in floor).":
         "決してブロックしない CIDR／IP の追加分（組み込みの除外に足されます）。",
     "Permanent operator-configured blocks (CIDR or IP, no TTL). The mirror of `allow`; "
@@ -193,6 +199,12 @@ DE: dict[str, str] = {
     "Minimum sshd auth failures for an IP to qualify (fail2ban bans always do).":
         "Mindestzahl fehlgeschlagener sshd-Anmeldungen, ab der eine IP infrage kommt "
         "(fail2ban-Sperren immer).",
+    "TTL (days, 1-365) for repeat offenders: banned by fail2ban's recidive jail, "
+    "or with repeat_min_bans or more bans in fail2ban.log* (#470).":
+        "Gültigkeit (Tage, 1-365) für Wiederholungstäter: von fail2bans recidive-Jail "
+        "gesperrt oder mit mindestens repeat_min_bans Sperren in fail2ban.log* (#470).",
+    "Ban events in fail2ban.log* that make an IP a repeat offender (#470).":
+        "Sperren in fail2ban.log*, ab denen eine IP als Wiederholungstäter gilt (#470).",
     "Extra CIDRs/IPs that must never be blocked (added to the built-in floor).":
         "Zusätzliche CIDRs/IPs, die nie gesperrt werden (ergänzt die eingebaute Untergrenze).",
     "Permanent operator-configured blocks (CIDR or IP, no TTL). The mirror of `allow`; "

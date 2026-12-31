@@ -61,11 +61,11 @@ def host(monkeypatch):
 
 
 def test_top_up_adds_refreshes_and_saves(host, monkeypatch):
-    monkeypatch.setattr(fw, "_plan_data", lambda m, a, b: _plan(
+    monkeypatch.setattr(fw, "_plan_data", lambda m, a, b, *r: _plan(
         ["203.0.113.5"], ["198.51.100.7", "198.51.100.8"], {"198.51.100.8": "198.51.100.0/24"}))
     res = fw.top_up(ttl_days=14, min_sshd=20, extra_allow=[], block=[], persist=True,
                     gateways=[])
-    assert res == {"added": 1, "refreshed": 1, "persisted": True, "errors": []}
+    assert res == {"added": 1, "refreshed": 1, "persisted": True, "repeat": 0, "errors": []}
     assert host["calls"] == [("add", ["203.0.113.5"], 1209600),
                              ("refresh", ["198.51.100.7"], 1209600), ("persist",)]
 
@@ -112,7 +112,7 @@ def test_no_warning_when_firewall_not_used():
 
 def test_apply_refreshes_present_ips(monkeypatch, capsys):
     calls = []
-    monkeypatch.setattr(fw, "_plan_data", lambda m, a, b: _plan(
+    monkeypatch.setattr(fw, "_plan_data", lambda m, a, b, *r: _plan(
         ["203.0.113.5"], ["198.51.100.7"]) | {
         "nft_available": True, "root": True, "candidates": 2, "selected": [],
         "allowlisted_skipped": [], "block_cidrs": []})

@@ -124,7 +124,7 @@ def _collect_attackers(include_trends: bool, host_terms=None, cfg: Config | None
         "firewall_since": firewall.counters_since(),
         "firewall_sizes": firewall.set_sizes(),
         # when the evidence entries run out, when the ruleset was last saved
-        "firewall_expiry": firewall.evidence_expiry(),
+        "firewall_expiry": firewall.evidence_expiry(cfg.firewall.ttl_days if cfg else 14.0),
         "firewall_saved_at": firewall.saved_at(),
     }
     if include_trends:
@@ -622,7 +622,9 @@ def _cmd_report(args) -> Path:
         fwc = cfg.firewall
         fw_refresh = _fw.top_up(ttl_days=fwc.ttl_days, min_sshd=fwc.min_sshd_failures,
                                 extra_allow=list(fwc.allow), block=list(fwc.block),
-                                persist=fwc.persist, allow_gateway=fwc.allow_gateway)
+                                persist=fwc.persist, allow_gateway=fwc.allow_gateway,
+                                repeat_ttl_days=fwc.repeat_ttl_days,
+                                repeat_min_bans=fwc.repeat_min_bans)
     result.attackers = _collect_attackers(args.trends, host_terms, cfg)
     result.attackers["firewall_refresh"] = fw_refresh
     try:
@@ -1042,6 +1044,8 @@ def cmd_firewall(args) -> int:
         args.action, ttl_days=ttl_days, min_sshd=min_sshd,
         extra_allow=extra_allow, yes=args.yes, use_json=args.json,
         block=block, persist=persist,
+        repeat_ttl_days=cfg.firewall.repeat_ttl_days,
+        repeat_min_bans=cfg.firewall.repeat_min_bans,
         check_dnsbl=args.check_dnsbl or cfg.firewall.check_dnsbl,
         require_reputation=args.require_reputation,
         dnsbl_zone=args.dnsbl_zone or cfg.firewall.dnsbl_zone,
