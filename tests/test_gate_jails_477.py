@@ -12,7 +12,10 @@ import pytest
 
 from kevward import jails as jl
 from kevward import ssh_gate as g
-from tests.test_jails_472 import FACTS
+
+FACTS = {"services": {"nginx": True, "apache2": False, "postfix": True, "fail2ban": True},
+         "logs": [jl.NGINX_ERR, jl.NGINX_ACC, jl.MAIL_LOG, jl.F2B_LOG],
+         "nginx_auth_basic": False, "php": True}
 
 NOW = datetime(2027, 1, 1, tzinfo=timezone.utc)
 BASE = "[ssh_gate]\nenabled = true\n"
