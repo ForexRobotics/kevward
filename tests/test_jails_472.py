@@ -106,6 +106,8 @@ def test_apply_puts_old_files_back(tmp_path):
 
 
 def test_available_findings():
+    pend = jl.available_findings(jl.plan(["sshd", "recidive"], FACTS, {}, {}))
+    assert pend[0].ident == "fail2ban:jails:pending" and "recidive (add)" in pend[0].title
     lines = jl.plan(["sshd"], FACTS, {}, {})
     fs = jl.available_findings(lines)
     assert len(fs) == 1 and fs[0].ident == "fail2ban:jails:available"

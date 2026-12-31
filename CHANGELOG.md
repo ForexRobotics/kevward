@@ -9,7 +9,7 @@
   postfix-sasl. Only `jail.d/kevward-jail-<jail>.local` is written; your own
   jails are left alone; `fail2ban-client -t` + reload + a log check, old files
   back on failure. New `[fail2ban] jails` (host-only). Report: INFO for jails
-  that fit but are off. `kevward uninstall` removes the files.
+  in the config not applied yet, and for jails that fit but are off. `kevward uninstall` removes the files.
 
 ## 0.45.0
 

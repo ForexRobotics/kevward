@@ -265,11 +265,21 @@ def available_findings(lines: list[JailPlan]) -> list:
     """INFO for jails that fit this host but are not enabled (#472)."""
     from .model import Finding, FindingKind, Severity
 
+    out = []
+    pending = [p for p in lines if p.state in ("enable", "remove")]
+    if pending:
+        out.append(Finding(
+            service="fail2ban", kind=FindingKind.CONFIG, severity=Severity.INFO,
+            title="fail2ban jails in kevward's config not applied yet: "
+                  + ", ".join(f"{p.jail} ({'add' if p.state == 'enable' else 'remove'})"
+                              for p in pending),
+            detail="Run `sudo kevward jails apply --yes` (dry run without --yes).",
+            ident="fail2ban:jails:pending"))
     avail = [p for p in lines if p.state == "available"]
     if not avail:
-        return []
+        return out
     names = ", ".join(p.jail for p in avail)
-    return [Finding(
+    return out + [Finding(
         service="fail2ban", kind=FindingKind.CONFIG, severity=Severity.INFO,
         title=f"fail2ban jails that fit this host but are off: {names}",
         detail="; ".join(f"{p.jail}: {WHAT[p.jail]} ({p.why})" for p in avail)
