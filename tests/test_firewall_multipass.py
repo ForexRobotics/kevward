@@ -57,7 +57,7 @@ def test_public_gateway_not_added(tmp_path):
 def test_plan_shows_gateway(monkeypatch, capsys):
     seen = {}
 
-    def plan_data(min_sshd, extra_allow, block=None):
+    def plan_data(min_sshd, extra_allow, block=None, repeat_min_bans=3):
         seen["allow"] = list(extra_allow)
         return {"nft_available": False, "root": False, "candidates": 0, "to_add": [],
                 "already_present": [], "allowlisted_skipped": [], "cidr_covered": {},

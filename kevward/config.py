@@ -59,6 +59,11 @@ class FirewallConfig:
     ttl_days: float = 14.0
     # Minimum sshd auth failures for an IP to qualify (fail2ban bans always do).
     min_sshd_failures: int = 20
+    # TTL (days, 1-365) for repeat offenders: banned by fail2ban's recidive jail,
+    # or with repeat_min_bans or more bans in fail2ban.log* (#470).
+    repeat_ttl_days: float = 90.0
+    # Ban events in fail2ban.log* that make an IP a repeat offender (#470).
+    repeat_min_bans: int = 3
     # Extra CIDRs/IPs that must never be blocked (added to the built-in floor).
     allow: list[str] = field(default_factory=list)
     # Permanent operator-configured blocks (CIDR or IP, no TTL). The mirror of
