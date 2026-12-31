@@ -203,6 +203,33 @@ a restore's `expect` against its preview's `plan.hash`.
   than 8 days, LOW when no product is configured. `report.json` has `backup`
   (the status as read).
 
+## fail2ban jails: `jails.*` (0.47.0+, #477)
+
+The console can set up fail2ban jails beyond sshd (`kevward jails`, #472).
+
+- `jails.plan` (read): `{"jails": [...], "plan": [{"jail", "state", "why",
+  "logpath", "wanted", "what"}], "disable": "..."}`. `state`: `distro`
+  (sshd, left to the distribution), `yours` (defined in the host's own
+  fail2ban config; kevward leaves it alone), `enable` (in `[fail2ban] jails`,
+  not written yet), `enabled`, `available` (fits, off), `not_applicable`
+  (service not running, no recent log, ...), `remove` (kevward's file for a
+  jail no longer in the list).
+- `jails.apply` (operate): apply `[fail2ban] jails` as the host has it (the
+  default list is `["sshd", "recidive"]`). Writes / removes only
+  `jail.d/kevward-jail-<jail>.local`, runs `fail2ban-client -t`, reloads,
+  checks each jail reads its log; on failure the old files are put back and
+  `errors` says what fail2ban answered. Returns `written`, `removed`,
+  `errors`, `jails`, `plan`.
+- `jails.enable` (operate): `{"jails": ["postfix", "nginx-botsearch"]}`.
+  Known jails only (not `sshd`); each must fit this host (`enable`, `enabled`
+  or `yours` in the plan), otherwise `bad_request` with the reason. Adds them
+  to `[fail2ban] jails` (config backed up like `config.set`), then applies.
+- No `jails.disable`: turning a jail off weakens detection, so it stays on the
+  host (`sudo kevward jails disable JAIL --yes`). `fail2ban.jails` is not
+  writable by `config.set`.
+- Both operate ops are recorded in the change log (`kind` `jails.apply` /
+  `jails.enable`) and count as host-changing for ssh-gate source checks.
+
 ## OS upgrade diagnosis: `upgrade.check` (0.41.0+, #449)
 
 Read-only: what an Ubuntu LTS release upgrade would change on this host.

@@ -203,8 +203,11 @@ written only when its service runs and its log file is there, into kevward's
 own `jail.d/kevward-jail-<jail>.local`; a jail you define yourself is left
 alone. The files are checked with `fail2ban-client -t`, fail2ban is reloaded,
 and each jail must come up reading its log, or the old files are put back.
-`[fail2ban] jails` in the config is the list; it is host-only. The daily
-report has an INFO line for jails that fit but are off.
+`[fail2ban] jails` in the config is the list. A console can read the plan,
+apply it and add jails through ssh-gate (`jails.plan`, `jails.apply`,
+`jails.enable`, #477); turning a jail off stays on the host. The daily report
+has INFO lines for jails in the config not applied yet and jails that fit but
+are off.
 
 #### Optional: DNSBL reputation cross-check
 

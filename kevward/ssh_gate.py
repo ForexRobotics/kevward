@@ -55,13 +55,13 @@ ROLES = ("read", "operate")
 READ_OPS = ("version", "report.get", "config.get", "config.schema",
             "reboot.status", "schedule.status", "plan", "job.get", "gate.capabilities",
             "gate.selfpaths", "defense.status", "pqc.report", "cve.check", "remediate.list",
-            "upgrade.check")
+            "upgrade.check", "jails.plan")
 OPERATE_OPS = READ_OPS + ("config.set", "self.update", "reboot.schedule", "reboot.cancel",
                           "remediate.apply",
                           "schedule.install", "apply.start", "report.refresh",
                           "client.exempt", "client.exempt_clear",
                           "pqc.install", "pqc.uninstall", "pqc.refresh",
-                          "upgrade.check.refresh",
+                          "upgrade.check.refresh", "jails.apply", "jails.enable",
                           "policy.apply")
 
 # self.update (#190)
@@ -843,6 +843,17 @@ def handle(raw: bytes, role: str, *, path: Path, changes_file: Path = CHANGES_FI
             from .gate_upgrade import op_refresh
             return ok(op_refresh(cfg, args, changes_file=changes_file, client=client,
                                  now=now, config_path=path, runner=o.get("runner")))
+        if op in ("jails.plan", "jails.apply", "jails.enable"):   # #477
+            from . import gate_jails as gj
+            kw = {k: o[k] for k in ("planner", "applier") if k in o}
+            if op == "jails.plan":
+                return ok(gj.op_plan(cfg, **({"planner": o["planner"]} if "planner" in o
+                                             else {})))
+            if op == "jails.apply":
+                return ok(gj.op_apply(cfg, changes_file=changes_file, client=client,
+                                      now=now, **kw))
+            return ok(gj.op_enable(cfg, args, path=path, changes_file=changes_file,
+                                   client=client, now=now, **kw))
         if op == "cve.check":   # read-only verdicts per CVE id (#413)
             from .cve_check import op_cve_check
             return ok(op_cve_check(args, o.get("cve_host")))

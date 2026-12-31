@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- ssh-gate (#477): `jails.plan` (read), `jails.apply` and `jails.enable
+  {"jails": [...]}` (operate) so the console can set up fail2ban jails. Only
+  adding: no `jails.disable` (detection), and `fail2ban.jails` stays out of
+  `config.set`. See docs/ssh-gate-protocol.md.
 - jails (#475): kevward's jail files set `backend = auto`, so a `backend = systemd`
   default (Ubuntu/Debian) does not make recidive read the journal instead of
   /var/log/fail2ban.log; the log check after the reload retries for 10 s and the
