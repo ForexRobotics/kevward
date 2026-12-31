@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- jails (#472): `kevward jails plan | apply | enable NAME | disable NAME`
+  turns on fail2ban's own filters beyond sshd where the service runs and its
+  log is there: recidive (default on), nginx-botsearch, nginx-http-auth,
+  apache-badbots, apache-noscript, apache-overflows, php-url-fopen, postfix,
+  postfix-sasl. Only `jail.d/kevward-jail-<jail>.local` is written; your own
+  jails are left alone; `fail2ban-client -t` + reload + a log check, old files
+  back on failure. New `[fail2ban] jails` (host-only). Report: INFO for jails
+  in the config not applied yet, and for jails that fit but are off. `kevward uninstall` removes the files.
 - firewall (#470): the daily refill renews every IP with a ban in
   `fail2ban.log*`, not only the top 50 (on www most entries expired unrenewed).
   Repeat offenders — banned by fail2ban's `recidive` jail, or with

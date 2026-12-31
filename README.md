@@ -183,6 +183,29 @@ sudo kevward firewall list             # allow / evidence / permanent sets + uni
 Tune it in `[firewall]` (`ttl_days`, `repeat_ttl_days`, `repeat_min_bans`,
 `min_sshd_failures`, `allow`, `block`, `persist`) — see `config.example.toml`.
 
+#### fail2ban jails beyond sshd (#472)
+
+Out of the box fail2ban on Ubuntu/Debian watches only sshd, so web and mail
+attacks never reach the blocklist. `kevward jails` turns on fail2ban's own
+filters where they fit:
+
+```bash
+sudo kevward jails plan                       # what fits this host (dry run)
+sudo kevward jails enable nginx-botsearch postfix --yes
+sudo kevward jails disable postfix --yes
+```
+
+Known jails: `recidive` (on by default: long bans for IPs fail2ban keeps
+banning; kevward's blocklist keeps them for `repeat_ttl_days`),
+`nginx-botsearch`, `nginx-http-auth`, `apache-badbots`, `apache-noscript`,
+`apache-overflows`, `php-url-fopen`, `postfix`, `postfix-sasl`. A jail is
+written only when its service runs and its log file is there, into kevward's
+own `jail.d/kevward-jail-<jail>.local`; a jail you define yourself is left
+alone. The files are checked with `fail2ban-client -t`, fail2ban is reloaded,
+and each jail must come up reading its log, or the old files are put back.
+`[fail2ban] jails` in the config is the list; it is host-only. The daily
+report has an INFO line for jails that fit but are off.
+
 #### Optional: DNSBL reputation cross-check
 
 By default the blocklist is built from *this host's own* evidence. You can
