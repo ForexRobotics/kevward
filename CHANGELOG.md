@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- jails (#472): `kevward jails plan | apply | enable NAME | disable NAME`
+  turns on fail2ban's own filters beyond sshd where the service runs and its
+  log is there: recidive (default on), nginx-botsearch, nginx-http-auth,
+  apache-badbots, apache-noscript, apache-overflows, php-url-fopen, postfix,
+  postfix-sasl. Only `jail.d/kevward-jail-<jail>.local` is written; your own
+  jails are left alone; `fail2ban-client -t` + reload + a log check, old files
+  back on failure. New `[fail2ban] jails` (host-only). Report: INFO for jails
+  that fit but are off. `kevward uninstall` removes the files.
+
 ## 0.45.0
 
 - ssh-gate sources (#467): an unknown source that changed the host stays at

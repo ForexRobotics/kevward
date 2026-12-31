@@ -705,6 +705,17 @@ def _cmd_report(args) -> Path:
             result.services.append(_SR(service="firewall", present=True, findings=fwf))
     except Exception:
         pass
+    # fail2ban jails that fit this host but are off (#472).
+    try:
+        from . import jails as _jl
+        from .model import ServiceReport as _SR
+
+        if _jl.can_manage():
+            _jf = _jl.available_findings(_jl.host_plan(cfg))
+            if _jf:
+                result.services.append(_SR(service="fail2ban", present=True, findings=_jf))
+    except Exception:
+        pass  # never break a report
     # apt run by hand (#467): what changed outside ssh-gate / kevward / unattended-upgrades.
     try:
         from . import apply_history as _ah2
@@ -1022,6 +1033,101 @@ def cmd_schedule(args) -> int:
     return 0 if ok else 1
 
 
+_JAIL_STATE = {"enable": "will enable", "enabled": "enabled (kevward)", "yours": "yours",
+               "distro": "distribution", "remove": "will remove", "available": "fits, off",
+               "not_applicable": "not here"}
+
+
+def _print_jail_plan(lines) -> None:
+    from .jails import WHAT
+
+    for p in lines:
+        print(f"  {p.jail:<18} {_JAIL_STATE.get(p.state, p.state):<18} {p.why}")
+        if p.state in ("available", "enable"):
+            print(f"  {'':<18} {'':<18} — {WHAT.get(p.jail, '')}")
+
+
+def _set_config_jails(cfg, names: list[str], on: bool, yes: bool) -> list[str] | None:
+    """New [fail2ban] jails for enable/disable, written when ``yes``. None on error."""
+    from .config import KNOWN_JAILS
+    from .config import tomllib as _toml
+    from .ssh_gate import GateError, to_toml, validate_candidate
+
+    bad = [n for n in names if n not in KNOWN_JAILS or n == "sshd"]
+    if bad:
+        print(f"error: not a jail kevward manages: {', '.join(bad)} (known: "
+              + ", ".join(j for j in KNOWN_JAILS if j != "sshd") + ")", file=sys.stderr)
+        return None
+    have = list(cfg.fail2ban.jails)
+    new = (have + [n for n in names if n not in have]) if on \
+        else [j for j in have if j not in names]
+    if not yes or new == have:
+        return new
+    path = Path(cfg.source) if cfg.source else Path("/etc/kevward/config.toml")
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        raw = b""
+    data = _toml.loads(raw.decode("utf-8")) if raw else {}
+    data.setdefault("fail2ban", {})["jails"] = new
+    text = to_toml(data)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        validate_candidate(path, text)
+    except GateError as e:
+        print(f"error: {e.message}", file=sys.stderr)
+        return None
+    from .setup import _atomic
+
+    _atomic(path, text, 0o644)
+    print(f"{path}: [fail2ban] jails = {new}")
+    return new
+
+
+def cmd_jails(args) -> int:
+    """fail2ban jails beyond sshd (#472)."""
+    from . import jails as jl
+
+    changing = args.action != "plan"
+    cfg = _mkconfig(args, side_effects=changing and args.yes)
+    if changing and args.yes and not jl.can_manage():
+        print("refused: needs root and fail2ban-client", file=sys.stderr)
+        return 2
+    if args.action in ("enable", "disable"):
+        if not args.names:
+            print(f"error: kevward jails {args.action} JAIL [JAIL ...]", file=sys.stderr)
+            return 2
+        new = _set_config_jails(cfg, args.names, args.action == "enable", args.yes)
+        if new is None:
+            return 2
+        cfg.fail2ban.jails = new
+    lines = jl.host_plan(cfg)
+    print(f"[fail2ban] jails = {list(cfg.fail2ban.jails)}")
+    _print_jail_plan(lines)
+    todo = [p for p in lines if p.state in ("enable", "remove")]
+    skipped = [p for p in lines if p.wanted and p.state == "not_applicable"]
+    for p in skipped:
+        print(f"note: {p.jail} is in [fail2ban] jails but does not fit this host ({p.why})")
+    if args.action == "plan":
+        return 0
+    if not todo:
+        print("nothing to change.")
+        return 0
+    if not args.yes:
+        print("\nDRY RUN (pass --yes to write kevward's jail files and reload fail2ban)")
+        return 0
+    res = jl.apply(lines)
+    for j in res["written"]:
+        print(f"wrote /etc/fail2ban/jail.d/{jl.PREFIX}{j}.local")
+    for j in res["removed"]:
+        print(f"removed /etc/fail2ban/jail.d/{jl.PREFIX}{j}.local")
+    for e in res["errors"]:
+        print(f"  ! {e}")
+    if res["written"] or res["removed"]:
+        print("fail2ban reloaded. Their bans feed `kevward firewall` as before.")
+    return 0 if not res["errors"] else 1
+
+
 def cmd_firewall(args) -> int:
     cfg = _mkconfig(args, side_effects=args.action in ("apply", "flush") and args.yes)
     from . import firewall as fw
@@ -1210,6 +1316,20 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--yes", action="store_true",
                     help="actually write/remove units (otherwise a dry run)")
     sc.set_defaults(func=cmd_schedule)
+
+    jl = sub.add_parser(
+        "jails",
+        help="fail2ban jails beyond sshd: web, PHP, mail, recidive (#472)",
+    )
+    jl.add_argument("action", nargs="?", default="plan",
+                    choices=["plan", "apply", "enable", "disable"],
+                    help="plan (dry run, default) / apply [fail2ban] jails / enable or "
+                    "disable jails (updates the config, then applies)")
+    jl.add_argument("names", nargs="*", help="jails for enable / disable")
+    jl.add_argument("--yes", action="store_true",
+                    help="actually write the config / jail files and reload fail2ban")
+    jl.add_argument("-c", "--config", help="path to config.toml")
+    jl.set_defaults(func=cmd_jails)
 
     fw = sub.add_parser(
         "firewall",

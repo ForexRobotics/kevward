@@ -310,6 +310,30 @@ class BackupConfig:
                 raise ValueError(f"backup.{name} must be {lo}-{hi}")
 
 
+#: fail2ban jails kevward knows how to enable (#472); "sshd" is the distro's own.
+KNOWN_JAILS = ("sshd", "recidive", "nginx-botsearch", "nginx-http-auth", "apache-badbots",
+               "apache-noscript", "apache-overflows", "php-url-fopen", "postfix",
+               "postfix-sasl")
+
+
+@dataclass
+class Fail2banConfig:
+    """Which fail2ban jails kevward enables (#472), with its own files
+    jail.d/kevward-jail-<jail>.local only. A jail is written only when its service
+    runs and its log file is there; a jail you define yourself is left alone."""
+
+    # fail2ban jails to enable (#472), from the known list; see `kevward jails plan`.
+    jails: list[str] = field(default_factory=lambda: ["sshd", "recidive"])
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.jails, list) or not all(isinstance(j, str) for j in self.jails):
+            raise ValueError("fail2ban.jails must be a list of jail names")
+        bad = [j for j in self.jails if j not in KNOWN_JAILS]
+        if bad:
+            raise ValueError(f"fail2ban.jails: unknown jail(s) {', '.join(bad)}; known: "
+                             + ", ".join(KNOWN_JAILS))
+
+
 # Table name -> settings dataclass, plus top-level scalar keys (#186).
 TOP_LEVEL_KEYS = ("report_dir",)
 
@@ -326,6 +350,7 @@ def _tables() -> dict[str, type]:
         "ssh_gate": SshGateConfig,
         "pqc": PqcConfig,
         "backup": BackupConfig,
+        "fail2ban": Fail2banConfig,
     }
 
 
@@ -397,6 +422,7 @@ class Config:
     ssh_gate: SshGateConfig = field(default_factory=SshGateConfig)
     pqc: PqcConfig = field(default_factory=PqcConfig)
     backup: BackupConfig = field(default_factory=BackupConfig)
+    fail2ban: Fail2banConfig = field(default_factory=Fail2banConfig)
     report_dir: Path = Path("/var/log/kevward")
     # The file actually loaded (None = built-in defaults), for display (#105).
     source: Path | None = None
@@ -520,6 +546,11 @@ class Config:
             bk = {}
         cfg.backup = BackupConfig(
             **{k: v for k, v in bk.items() if k in BackupConfig.__annotations__})
+        fb = data.get("fail2ban", {})
+        if not isinstance(fb, dict):
+            fb = {}
+        cfg.fail2ban = Fail2banConfig(
+            **{k: v for k, v in fb.items() if k in Fail2banConfig.__annotations__})
         if "report_dir" in data:
             cfg.report_dir = Path(data["report_dir"])
         return cfg

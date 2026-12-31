@@ -31,6 +31,9 @@ JA: dict[str, str] = {
         "ブロックリストの各項目の有効期間（日）。過ぎると自動で外れます。",
     "Minimum sshd auth failures for an IP to qualify (fail2ban bans always do).":
         "ブロック候補にする sshd の認証失敗回数の下限（fail2ban が BAN したものは常に候補）。",
+    "fail2ban jails to enable (#472), from the known list; see `kevward jails plan`.":
+        "有効にする fail2ban の jail（#472）。kevward が知っている一覧から選びます。"
+        "`kevward jails plan` で当てられるものを確かめられます。",
     "Extra CIDRs/IPs that must never be blocked (added to the built-in floor).":
         "決してブロックしない CIDR／IP の追加分（組み込みの除外に足されます）。",
     "Permanent operator-configured blocks (CIDR or IP, no TTL). The mirror of `allow`; "
@@ -193,6 +196,9 @@ DE: dict[str, str] = {
     "Minimum sshd auth failures for an IP to qualify (fail2ban bans always do).":
         "Mindestzahl fehlgeschlagener sshd-Anmeldungen, ab der eine IP infrage kommt "
         "(fail2ban-Sperren immer).",
+    "fail2ban jails to enable (#472), from the known list; see `kevward jails plan`.":
+        "Zu aktivierende fail2ban-Jails (#472) aus der bekannten Liste; siehe "
+        "`kevward jails plan`.",
     "Extra CIDRs/IPs that must never be blocked (added to the built-in floor).":
         "Zusätzliche CIDRs/IPs, die nie gesperrt werden (ergänzt die eingebaute Untergrenze).",
     "Permanent operator-configured blocks (CIDR or IP, no TTL). The mirror of `allow`; "
